@@ -5,73 +5,54 @@ editor: visual
 ---
 
 ```{r}
-library(tidyverse)
-library(ggplot2)
+# Load required packages
+library("tidyverse")
 ```
 
 ## 1 Dataset Overview
 
+This analysis describes the composition and gene-expression characteristics of the TCGA-LAML dataset. Original and cleaned metadata were used to examine sample matching and demographic characteristics. Cleaned expression data were used to explore sample-level median expression, while the normalized and filtered augmented dataset was used for the highly variable gene heatmap.
+
 ### 1.1 Inspecting the Dataset
 
-This section provides an initial overview of the TCGA-LAML dataset before and after data wrangling. We inspect the dimensions, column names, and first few rows of the gene-expression and clinical metadata datasets to understand their structure and verify the results of data processing.
-
-#### 1.1.1 Loaded Gene Expression Data:
+The analysis uses the original and cleaned datasets to describe the cohort and metadata matching process. The augmented dataset contains normalized and filtered gene-expression measurements for 151 TCGA-LAML samples, together with patient, gender, and age information. This dataset is used for downstream exploratory expression analysis.
 
 ```{r}
+# Increase buffer size for the augmented dataset
+Sys.setenv(VROOM_CONNECTION_SIZE = 10 * 1024 * 1024)
+
+# Load original datasets
 raw_counts <- read_tsv(
   "../data/01_dat_load_expr.tsv.gz",
   show_col_types = FALSE
 )
 
-dim(raw_counts)
-names(raw_counts)
-head(raw_counts)
-```
-
-### 1.1.2 Loaded Metadata:
-
-```{r}
 raw_metadata <- read_tsv(
   "../data/01_dat_load_meta.tsv.gz",
   show_col_types = FALSE
 )
 
-dim(raw_metadata)
-names(raw_metadata)
-head(raw_metadata)
-```
-
-#### 1.1.3 Cleaned Gene Expression Data:
-
-```{r}
+# Load cleaned datasets
 processed_expression <- read_tsv(
   "../data/02_dat_clean_expr.tsv.gz",
   show_col_types = FALSE
 )
 
-dim(processed_expression)
-names(processed_expression)
-head(processed_expression)
-```
-
-#### 1.1.4 Cleaned metadata:
-
-```{r}
 processed_metadata <- read_tsv(
   "../data/02_dat_clean_meta.tsv.gz",
   show_col_types = FALSE
 )
 
-dim(processed_metadata)
-names(processed_metadata)
-head(processed_metadata)
+# Load augmented dataset
+augmented_data <- read_tsv(
+  "../data/03_dat_aug.tsv.gz",
+  show_col_types = FALSE
+)
 ```
 
-### 1.2 Dataset composition before and after matching:
+### 1.2 Metadata Matching:
 
-The original TCGA-LAML metadata and matched metadata were compared to examine how the dataset composition changed during sample matching. This comparison provides an overview of the number of metadata records available before and after alignment with the gene-expression samples.
-
-The original metadata contained 278 records, while the matched metadata contained 151 records. This corresponds to 127 fewer metadata records after matching.
+To examine changes in dataset composition during preprocessing, we compared metadata record counts before and after matching with the gene-expression samples. The original metadata contained 278 records, while the matched dataset contained 151 records, representing a reduction of 127 records.
 
 ```{r}
 # Create a summary table containing metadata record counts
@@ -87,7 +68,7 @@ sample_summary <- tibble(
 sample_summary
 
 # Visualize metadata records before and after matching
-ggplot(
+metadata_plot <- ggplot(
   sample_summary,
   aes(x = stage, y = records, fill = stage)
 ) +
@@ -100,6 +81,8 @@ ggplot(
   ) +
   theme_minimal() +
   theme(legend.position = "none")
+
+metadata_plot
 ```
 
 ## 2 Exploratory Data Analysis
@@ -110,17 +93,18 @@ This section explores the demographic characteristics of the TCGA-LAML patients,
 
 #### 2.1.1 Gender Distribution
 
-To understand the composition of the TCGA-LAML cohort, we examined the distribution of male and female patients. A bar chart was used to visualize the number of samples in each gender group.
+We examined the gender distribution of the 151 matched TCGA-LAML samples to assess the representation of male and female patients in the study cohort.
 
 ```{r}
 # Create the gender distribution bar chart
-ggplot(processed_metadata,
-       aes(x = gender.demographic,
-           fill = gender.demographic)) +
+gender_plot <- ggplot(
+  processed_metadata,
+  aes(x = gender.demographic, fill = gender.demographic)
+) +
   geom_bar(width = 0.6) +
   geom_text(
-    stat = "count",
     aes(label = after_stat(count)),
+    stat = "count",
     vjust = -0.5
   ) +
   labs(
@@ -130,6 +114,8 @@ ggplot(processed_metadata,
   ) +
   theme_minimal() +
   theme(legend.position = "none")
+
+gender_plot
 ```
 
 #### 2.1.2 Age Distribution by Gender
@@ -138,10 +124,14 @@ To explore age differences between male and female AML patients, we compared the
 
 ```{r}
 # Create the age distribution boxplot by gender
-ggplot(processed_metadata,
-       aes(x = gender.demographic,
-           y = age_at_index.demographic,
-           fill = gender.demographic)) +
+age_plot <- ggplot(
+  processed_metadata,
+  aes(
+    x = gender.demographic,
+    y = age_at_index.demographic,
+    fill = gender.demographic
+  )
+) +
   geom_boxplot(width = 0.5, alpha = 0.6) +
   geom_jitter(width = 0.15, alpha = 0.5, size = 1.5) +
   labs(
@@ -151,14 +141,16 @@ ggplot(processed_metadata,
   ) +
   theme_minimal() +
   theme(legend.position = "none")
+
+age_plot
 ```
 
-### 2.2 Gene-Expression Distributions
+### 2.2 **Distribution of Sample-Level Gene Expression**
 
-To compare gene-expression characteristics between male and female AML samples, we calculated the median expression across all genes for each sample. Density plots were then used to compare the distributions of these sample-level medians between the two groups.
+To explore overall gene-expression patterns before CPM normalization and gene filtering, we calculated the median expression across genes for each sample and compared the distributions between male and female samples.
 
 ```{r}
-# Calculate the median expression for each sample
+# Calculate median gene expression for each sample
 sample_expression <- processed_expression |>
   group_by(sample, gender.demographic) |>
   summarise(
@@ -167,7 +159,7 @@ sample_expression <- processed_expression |>
   )
 
 # Visualize the distribution of sample-level medians
-ggplot(
+expression_plot <- ggplot(
   sample_expression,
   aes(
     x = median_expression,
@@ -177,111 +169,98 @@ ggplot(
 ) +
   geom_density(alpha = 0.3, linewidth = 1) +
   labs(
-    title = "Distribution of Sample-Level Gene Expression",
-    subtitle = "Median expression per sample, grouped by gender",
-    x = "Median gene expression (dataset scale)",
+    title = "Sample-Level Median Gene Expression by Gender",
+    subtitle = "Before CPM normalization and gene filtering",
+    x = "Median log2(count + 1)",
     y = "Density",
     fill = "Gender",
     color = "Gender"
   ) +
   theme_minimal(base_size = 12)
+
+expression_plot
 ```
 
-The distributions of sample-level median gene expression largely overlapped between male and female samples, suggesting similar distributions of median expression across the two groups. Both distributions showed two prominent peaks, with only minor differences at higher expression values. However, similarities in sample-level medians do not rule out differences in the expression of individual genes.
+The density curves show substantial overlap between male and female samples, with a bimodal pattern in both groups. Although their sample-level median expression distributions are similar, this does not exclude differences in the expression of individual genes.
 
 ### 2.3 Highly Variable Gene Expression Heatmap
 
-This step identifies the 50 most variable genes in the dataset and prepares the values for visualization. First, the variance of each gene is calculated across all samples. Then, the 50 genes with the highest variance are selected. Their expression values are standardized gene by gene, and the mean standardized expression is calculated separately for male and female samples.
+To explore gene-level expression variability, we selected the 50 genes with the highest variance across the 151 TCGA-LAML samples using the normalized and filtered expression dataset. Expression values were standardized separately for each gene, and mean standardized expression was calculated for male and female samples.
 
 ```{r}
-#| warning: false
-
-# Calculate expression variance for each gene
-gene_variability <- processed_expression |>
+# Calculate expression variance across samples
+gene_variability <- augmented_data |>
+  pivot_longer(
+    cols = starts_with("ENSG"),
+    names_to = "Ensembl_ID",
+    values_to = "expression"
+  ) |>
   group_by(Ensembl_ID) |>
   summarise(
     variance = var(expression, na.rm = TRUE),
     .groups = "drop"
   )
 
-# Select the 50 genes with the highest variance
+# Select the 50 most variable genes
 top_50_genes <- gene_variability |>
-  arrange(desc(variance)) |>
-  slice_head(n = 50)
+  slice_max(variance, n = 50, with_ties = FALSE)
 
-# Keep expression measurements for the selected genes
-selected_expression <- processed_expression |>
-  filter(
-    Ensembl_ID %in% top_50_genes$Ensembl_ID,
-    !is.na(gender.demographic)
-  )
+# Extract expression values for selected genes
+selected_expression <- augmented_data |>
+  pivot_longer(
+    cols = starts_with("ENSG"),
+    names_to = "Ensembl_ID",
+    values_to = "expression"
+  ) |>
+  semi_join(top_50_genes, by = "Ensembl_ID")
 
 # Standardize expression separately for each gene
 selected_expression <- selected_expression |>
   group_by(Ensembl_ID) |>
   mutate(
-    expression_scaled =
-      (expression - mean(expression, na.rm = TRUE)) /
-      sd(expression, na.rm = TRUE)
+    expression_scaled = as.numeric(scale(expression))
   ) |>
   ungroup()
 
 # Calculate mean standardized expression by gender
 gender_heatmap <- selected_expression |>
-  group_by(Ensembl_ID, gender.demographic) |>
+  group_by(Ensembl_ID, gender) |>
   summarise(
-    mean_scaled_expression = mean(
-      expression_scaled,
-      na.rm = TRUE
-    ),
+    mean_scaled_expression = mean(expression_scaled, na.rm = TRUE),
     .groups = "drop"
   )
 
-# Order genes by decreasing variance
+# Prepare gene labels and order by variability
+gene_order <- top_50_genes |>
+  arrange(variance) |>
+  pull(Ensembl_ID)
+
 gender_heatmap <- gender_heatmap |>
   mutate(
-    Ensembl_ID = factor(
-      Ensembl_ID,
-      levels = rev(top_50_genes$Ensembl_ID)
-    )
+    Ensembl_ID = factor(Ensembl_ID, levels = gene_order)
   )
-
 ```
 
-In the heatmap, each row represents one of the selected genes and each column represents one gender group. The color of each cell shows the mean standardized expression level of that gene in males or females. Blue indicates relatively lower expression, white indicates expression close to the overall mean, and red indicates relatively higher expression.
+The heatmap displays the mean standardized expression of the 50 selected genes by gender. Each row represents a gene, while the two columns represent male and female samples. Blue indicates expression below the gene's overall mean, red indicates expression above it, and white indicates values close to the mean.
 
 ```{r}
 #| fig-width: 9
 #| fig-height: 14
 #| fig-align: center
 #| out-width: 100%
-#| warning: false
 
-# Remove version suffixes and order genes by variance
-gender_heatmap <- gender_heatmap |>
-  mutate(
-    # Remove version suffixes, e.g. ENSG00000129824.16 -> ENSG00000129824
-    gene_label = sub("\\..*$", "", as.character(Ensembl_ID)),
-
-    # Display genes in decreasing order of variance
-    gene_label = factor(
-      gene_label,
-      levels = rev(sub("\\..*$", "", top_50_genes$Ensembl_ID))
-    )
-  )
-
-# Create the heatmap
-ggplot(
+# Visualize mean standardized expression by gender
+heatmap_plot <- ggplot(
   gender_heatmap,
   aes(
-    x = gender.demographic,
-    y = gene_label,
+    x = gender,
+    y = Ensembl_ID,
     fill = mean_scaled_expression
   )
 ) +
-  geom_tile(
-    color = "white",
-    linewidth = 0.3
+  geom_tile(color = "white", linewidth = 0.3) +
+  scale_y_discrete(
+    labels = function(x) str_remove(x, "\\..*$")
   ) +
   scale_fill_gradient2(
     low = "#4575B4",
@@ -292,7 +271,7 @@ ggplot(
   ) +
   labs(
     title = "Highly Variable Gene Expression in TCGA-LAML",
-    subtitle = "Top 50 genes: mean standardized expression by gender",
+    subtitle = "Top 50 variable genes: mean standardized expression by gender",
     x = "Gender",
     y = "Ensembl gene ID"
   ) +
@@ -306,6 +285,54 @@ ggplot(
     legend.position = "right"
   )
 
+heatmap_plot
 ```
 
-The heatmap illustrates the mean standardized expression of the 50 most variable genes in male and female AML samples. Several genes show differences in average expression between the two groups, suggesting potential gender-associated expression patterns. However, these results are exploratory, as the genes were selected based on overall variability rather than statistical significance. Further differential-expression analysis is required to evaluate these differences.
+The heatmap provides an exploratory comparison of expression patterns between male and female AML samples. Differences in color reflect differences in mean standardized expression between the groups. However, the genes were selected based on overall variability rather than statistical significance, so these patterns should not be interpreted as evidence of differential expression without further statistical analysis.
+
+## 3 Exporting Figures
+
+```{r}
+#| include: false
+
+# Save exploratory analysis figures
+ggsave(
+  "../results/04_metadata_matching.png",
+  plot = metadata_plot,
+  width = 8,
+  height = 5,
+  dpi = 300
+)
+
+ggsave(
+  "../results/04_gender_distribution.png",
+  plot = gender_plot,
+  width = 8,
+  height = 5,
+  dpi = 300
+)
+
+ggsave(
+  "../results/04_age_distribution.png",
+  plot = age_plot,
+  width = 8,
+  height = 5,
+  dpi = 300
+)
+
+ggsave(
+  "../results/04_expression_distribution.png",
+  plot = expression_plot,
+  width = 8,
+  height = 5,
+  dpi = 300
+)
+
+ggsave(
+  "../results/04_variable_gene_heatmap.png",
+  plot = heatmap_plot,
+  width = 9,
+  height = 14,
+  dpi = 300
+)
+```
