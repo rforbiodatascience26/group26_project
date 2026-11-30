@@ -15,12 +15,6 @@ library("tidyverse")
 
 ## Loading the data
 
-```{r}
-### Before the code chunk, add a brief explanation of:
-# - Where you obtained the datasets.
-# - What each RDS file contains.
-# - Whether the data were previously processed.
-```
 
 ```{r}
 laml_metadata <- read_rds(
@@ -65,7 +59,7 @@ laml_expression |>
   summary()
 ```
 
-Expression values in the inspected sample range from 0 to 19.323. The presence of decimal values suggests that the data have been processed. The exact transformation and normalization method remain unknown.
+Expression values in the inspected sample range from 0 to 19.323. As mentioned in the UCSC Xena Platform, the data are (log2 + 1) transformed.
 
 ## Saving loaded data
 
