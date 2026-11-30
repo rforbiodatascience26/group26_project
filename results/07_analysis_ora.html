@@ -57,16 +57,16 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </style>
 
 
-<script src="07_ORA_analysis_files/libs/clipboard/clipboard.min.js"></script>
-<script src="07_ORA_analysis_files/libs/quarto-html/quarto.js"></script>
-<script src="07_ORA_analysis_files/libs/quarto-html/popper.min.js"></script>
-<script src="07_ORA_analysis_files/libs/quarto-html/tippy.umd.min.js"></script>
-<script src="07_ORA_analysis_files/libs/quarto-html/anchor.min.js"></script>
-<link href="07_ORA_analysis_files/libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="07_ORA_analysis_files/libs/quarto-html/quarto-syntax-highlighting.css" rel="stylesheet" id="quarto-text-highlighting-styles">
-<script src="07_ORA_analysis_files/libs/bootstrap/bootstrap.min.js"></script>
-<link href="07_ORA_analysis_files/libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="07_ORA_analysis_files/libs/bootstrap/bootstrap.min.css" rel="stylesheet" id="quarto-bootstrap" data-mode="light">
+<script src="07_analysis_ora_files/libs/clipboard/clipboard.min.js"></script>
+<script src="07_analysis_ora_files/libs/quarto-html/quarto.js"></script>
+<script src="07_analysis_ora_files/libs/quarto-html/popper.min.js"></script>
+<script src="07_analysis_ora_files/libs/quarto-html/tippy.umd.min.js"></script>
+<script src="07_analysis_ora_files/libs/quarto-html/anchor.min.js"></script>
+<link href="07_analysis_ora_files/libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="07_analysis_ora_files/libs/quarto-html/quarto-syntax-highlighting.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<script src="07_analysis_ora_files/libs/bootstrap/bootstrap.min.js"></script>
+<link href="07_analysis_ora_files/libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="07_analysis_ora_files/libs/bootstrap/bootstrap.min.css" rel="stylesheet" id="quarto-bootstrap" data-mode="light">
 
 
 </head>
@@ -109,10 +109,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <div class="cell">
 <div class="sourceCode cell-code" id="cb2"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>lm_results <span class="ot">&lt;-</span> <span class="fu">read_tsv</span>(<span class="st">"../data/05_dat_lm_results.tsv.gz"</span>)</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
 <div class="cell-output cell-output-stderr">
-<pre><code>Rows: 20416 Columns: 13
+<pre><code>Rows: 20416 Columns: 14
 ── Column specification ────────────────────────────────────────────────────────
 Delimiter: "\t"
-chr (5): gene, symbol, chrom, is_significant, direction
+chr (6): gene, symbol, chrom, chrom_group, is_significant, direction
 dbl (7): estimate, std.error, statistic, p.value, conf.low, conf.high, q_value
 lgl (1): sex_chrom
 
@@ -391,7 +391,7 @@ lgl (1): sex_chrom
 <div class="cell-output-display">
 <div>
 <figure class="figure">
-<p><img src="07_ORA_analysis_files/figure-html/unnamed-chunk-17-1.svg" class="img-fluid figure-img" width="672"></p>
+<p><img src="07_analysis_ora_files/figure-html/unnamed-chunk-17-1.svg" class="img-fluid figure-img" width="672"></p>
 </figure>
 </div>
 </div>
@@ -471,7 +471,7 @@ dbl (2): chromStart, chromEnd
 <div class="cell-output-display">
 <div>
 <figure class="figure">
-<p><img src="07_ORA_analysis_files/figure-html/unnamed-chunk-19-1.svg" class="img-fluid figure-img" width="672"></p>
+<p><img src="07_analysis_ora_files/figure-html/unnamed-chunk-19-1.svg" class="img-fluid figure-img" width="672"></p>
 </figure>
 </div>
 </div>
@@ -497,7 +497,7 @@ dbl (2): chromStart, chromEnd
 <h2 class="anchored" data-anchor-id="conclusions">Conclusions</h2>
 <p>Three enriched processes identified: histone lysine demethylation, protein demethylation and demethylation (significant, but with a lower statistical significance than the other two).</p>
 <p>These pathways are closely related and, from <code>enriched_genes_annotated</code>, they share the same four genes: KDM5C, KDM5D, KDM6A and UTY. Therefore, they should not be interpreted as three independent biological findings but rather as evidence of enrichment in demethylation-related processes, particularly histone lysine demethylation.</p>
-<p>All four genes are located on the sex chromosomes. As expected, the Y-linked genes KDM5D and UTY show higher expression in males, while the X-linked genes KDM5C and KDM6A show higher expression in females. These differences suggest sex-related variation in the expression of epigenetic regulators, which may contribute to the observed enrichment of demethylation-related processes</p>
+<p>All four genes are located on the sex chromosomes. As expected, the Y-linked genes KDM5D and UTY show higher expression in males, while the X-linked genes KDM5C and KDM6A show higher expression in females. These differences suggest sex-related variation in the expression of epigenetic regulators, which may contribute to the observed enrichment of demethylation-related processes.</p>
 </section>
 
 </main>

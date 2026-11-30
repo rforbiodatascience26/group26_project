@@ -27,7 +27,7 @@ Sys.setenv("VROOM_CONNECTION_SIZE" = "5000000")
 
 dat <- read_tsv("../data/03_dat_aug.tsv.gz")
 
-probemap <- read_tsv("../data/_raw/gencode.v36.annotation.gtf.gene.probemap") |>
+probemap <- read_tsv("../data/_raw/gencode_v36_gene_probemap.tsv") |>
   select(gene = id, symbol = gene, chrom)
 ```
 
@@ -122,7 +122,7 @@ The response is log2(CPM + 1), so the estimate is the age-adjusted difference be
 
 ## Direction of change
 
-Up means higher in males and Down means higher in females, and we use an effect size cut-off (|estimate| > 1) together with q < 0.05, because with 151 samples even very small differences can become significant.
+Up means higher in males and Down means higher in females, and we use an effect size cut-off (\|estimate\| \> 1) together with q \< 0.05, because with 151 samples even very small differences can become significant.
 
 ```{r}
 lm_results <- lm_results |>
@@ -163,7 +163,7 @@ n_rps4x_pseudo <- lm_results |>
   nrow()
 ```
 
-We tested `r format(n_tested, big.mark = ",")` genes in total, and using q < 0.05 and |estimate| > 1, `r n_changed` genes differ between males and females, of which `r n_changed_sex` are on X or Y, while if we drop the effect size cut-off, `r n_signif_auto` autosomal genes have q < 0.05.
+We tested `r format(n_tested, big.mark = ",")` genes in total, and using q \< 0.05 and \|estimate\| \> 1, `r n_changed` genes differ between males and females, of which `r n_changed_sex` are on X or Y, while if we drop the effect size cut-off, `r n_signif_auto` autosomal genes have q \< 0.05.
 
 ## Volcano plot
 
@@ -212,7 +212,7 @@ volcano_plot
 ggsave("../results/05_volcano.png", volcano_plot, width = 7, height = 5)
 ```
 
-Some of the grey points have q < 0.05, but they are shown in grey because their effect is smaller than the cut-off.
+Some of the grey points have q \< 0.05, but they are shown in grey because their effect is smaller than the cut-off.
 
 Nearly all the genes with a large difference are on the sex chromosomes: XIST, which is expressed from the inactive X, is much higher in females, while Y genes such as DDX3Y, KDM5D, UTY and RPS4Y1 are higher in males. We expected this, because XIST and Y genes like RPS4Y1 are used as sex markers in RNA data (van den Berge and Sijen 2017), so the result is also a good check that the analysis and the sex labels of the samples are right. Only one autosomal gene meets both cut-offs (`r auto_changed`), and it is labelled in the plot.
 
@@ -247,7 +247,7 @@ ggsave("../results/05_forest.png", forest_plot, width = 6, height = 4)
 
 The intervals are ordinary 95% confidence intervals for each gene that are not adjusted for the number of tests, so they look narrower than they would after correction for multiple testing.
 
-`r n_signif_auto` autosomal genes have q < 0.05, but for most of them the effect is small, and `r n_rps4x_pseudo` of these are RPS4X pseudogenes, whose sequence is very close to RPS4X on X and RPS4Y1 on Y. One possible explanation is that reads from the sex chromosome genes map to these pseudogenes, since reads that map to more than one place can make genes look expressed when they are not (Zhang et al. 2013), but we have not checked the read mapping, so this would need further work to confirm.
+`r n_signif_auto` autosomal genes have q \< 0.05, but for most of them the effect is small, and `r n_rps4x_pseudo` of these are RPS4X pseudogenes, whose sequence is very close to RPS4X on X and RPS4Y1 on Y. One possible explanation is that reads from the sex chromosome genes map to these pseudogenes, since reads that map to more than one place can make genes look expressed when they are not (Zhang et al. 2013), but we have not checked the read mapping, so this would need further work to confirm.
 
 With this model and these cut-offs, the differences we detect between males and females are almost only on the sex chromosomes, which does not show that there are no autosomal differences, only that we did not detect large ones in this cohort.
 

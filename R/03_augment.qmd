@@ -15,8 +15,8 @@ library("tidyverse")
 
 We start from the files written by `02_clean.qmd`:
 
-- `02_dat_clean_expr.tsv.gz`: one row per gene per sample (60,660 genes, 151 samples)
-- `02_dat_clean_meta.tsv.gz`: one row per sample, for the same 151 samples
+-   `02_dat_clean_expr.tsv.gz`: one row per gene per sample (60,660 genes, 151 samples)
+-   `02_dat_clean_meta.tsv.gz`: one row per sample, for the same 151 samples
 
 The expression values come from the STAR counts of the GDC hub on UCSC Xena, which are stored as log2(count + 1) (Goldman et al. 2020).
 
@@ -37,7 +37,7 @@ All 151 samples are peripheral blood from the same tissue source site (Washingto
 
 ## Check the scale of the values
 
-If the values are stored as log2(count + 1), then 2^x - 1 should give whole numbers, and since zeros always pass this test, we only check the non-zero values.
+If the values are stored as log2(count + 1), then 2\^x - 1 should give whole numbers, and since zeros always pass this test, we only check the non-zero values.
 
 ```{r}
 set.seed(42)
@@ -52,7 +52,7 @@ scale_check
 frac_whole <- scale_check |> pull(frac_whole_numbers)
 ```
 
-`r round(100 * frac_whole, 1)`% of 10,000 random non-zero values become whole numbers after 2^x - 1, which TPM or FPKM values would not do, so the check supports that the values are log2(count + 1) and that we can go back to raw counts.
+`r round(100 * frac_whole, 1)`% of 10,000 random non-zero values become whole numbers after 2\^x - 1, which TPM or FPKM values would not do, so the check supports that the values are log2(count + 1) and that we can go back to raw counts.
 
 ## Normalise for library size
 
@@ -72,7 +72,7 @@ CPM only corrects for differences in sequencing depth between samples and not fo
 
 ## Remove genes with low expression
 
-We keep genes with log2(CPM + 1) > 1, that is CPM > 1, in at least 20% of the samples (31 of 151), and since this is smaller than the smallest group (67 females, 44%), a gene that is expressed in only one sex is still kept.
+We keep genes with log2(CPM + 1) \> 1, that is CPM \> 1, in at least 20% of the samples (31 of 151), and since this is smaller than the smallest group (67 females, 44%), a gene that is expressed in only one sex is still kept.
 
 ```{r}
 genes_to_keep <- expr_long |>
