@@ -1,32 +1,34 @@
 ---
 title: "Analysis 2: PCA"
 format: html
-execute:
-  warning: false
 ---
 
 ## Load libraries
 
 ```{r}
 #| message: false
+#| warning: false
 library("tidyverse")
 library("broom")
 ```
 
 ## Load data
 
-The wide file has about 20,000 gene columns, so each line is longer than the default read buffer. The buffer is increased before reading.
+The wide file has around 20,000 gene columns, so a single line does not fit in the default read buffer, and we therefore make the buffer bigger before reading the file.
 
 ```{r}
 #| message: false
 Sys.setenv("VROOM_CONNECTION_SIZE" = "5000000")
 
 dat <- read_tsv("../data/03_dat_aug.tsv.gz")
+
+probemap <- read_tsv("../data/_raw/gencode.v36.annotation.gtf.gene.probemap") |>
+  select(gene = id, symbol = gene)
 ```
 
 ## PCA
 
-Genes with zero variance are removed first, otherwise scaling does not work.
+The PCA uses only the expression values, while sex and age are used afterwards only to colour the samples. Genes with zero variance are removed because scaling does not work otherwise, and with `scale. = TRUE` highly expressed genes do not dominate the PCA just because their values are larger.
 
 ```{r}
 pca_fit <- dat |>
@@ -35,51 +37,14 @@ pca_fit <- dat |>
   prcomp(scale. = TRUE)
 
 pca_aug <- pca_fit |>
-  augment(dat)
+  augment(dat) |>
+  select(sample, gender, age, starts_with(".fitted"))
 ```
-
-## PC1 vs PC2 by gender
-
-```{r}
-pca_gender <- pca_aug |>
-  ggplot(aes(x = .fittedPC1, y = .fittedPC2, colour = gender)) +
-  geom_point(size = 2, alpha = 0.7) +
-  labs(x = "PC1", y = "PC2", colour = "Gender",
-       title = "PCA coloured by gender") +
-  theme_minimal()
-
-pca_gender
-
-ggsave("../results/06_pca_gender.png", pca_gender,
-       width = 6, height = 5)
-```
-
-Male and female samples are mixed together along PC1 and PC2, so sex is not a main source of variation in the AML transcriptome. This fits with the results of 05_analysis_1, where the differences between males and females were found almost only in a small number of sex chromosome genes.
-
-## PC1 vs PC2 by age
-
-```{r}
-pca_age <- pca_aug |>
-  ggplot(aes(x = .fittedPC1, y = .fittedPC2, colour = age)) +
-  geom_point(size = 2, alpha = 0.7) +
-  scale_colour_viridis_c() +
-  labs(x = "PC1", y = "PC2", colour = "Age",
-       title = "PCA coloured by age") +
-  theme_minimal()
-
-pca_age
-
-ggsave("../results/06_pca_age.png", pca_age,
-       width = 6, height = 5)
-```
-
-There is no clear pattern with age along PC1 or PC2, so age is not a main source of variation either. The variation in the data is therefore driven by other factors, most likely differences between the leukaemias themselves (for example genetic subtypes), which are not available in our metadata.
 
 ## Variance explained
 
 ```{r}
-pca_eigen <- pca_fit |>
-  tidy(matrix = "eigenvalues")
+pca_eigen <- pca_fit |> tidy(matrix = "eigenvalues")
 
 pct_pc1 <- pca_eigen |>
   filter(PC == 1) |>
@@ -87,6 +52,9 @@ pct_pc1 <- pca_eigen |>
 pct_pc2 <- pca_eigen |>
   filter(PC == 2) |>
   pull(percent)
+
+pc1_label <- str_c("PC1 (", round(100 * pct_pc1), "%)")
+pc2_label <- str_c("PC2 (", round(100 * pct_pc2), "%)")
 
 pca_variance <- pca_eigen |>
   filter(PC <= 10) |>
@@ -105,4 +73,64 @@ ggsave("../results/06_pca_variance.png", pca_variance,
        width = 6, height = 4)
 ```
 
-PC1 explains around `r round(100 * pct_pc1)`% of the variance and PC2 around `r round(100 * pct_pc2)`%. The rest is spread over many components, which is normal for gene expression data.
+PC1 explains around `r round(100 * pct_pc1)`% of the variance and PC2 around `r round(100 * pct_pc2)`%.
+
+## PC1 vs PC2 by sex
+
+```{r}
+pca_gender <- pca_aug |>
+  ggplot(aes(x = .fittedPC1, y = .fittedPC2, colour = gender)) +
+  geom_point(size = 2, alpha = 0.7) +
+  labs(x = pc1_label, y = pc2_label,
+       colour = "Sex", title = "PCA coloured by sex") +
+  theme_minimal()
+
+pca_gender
+
+ggsave("../results/06_pca_gender.png", pca_gender, width = 6, height = 5)
+```
+
+There is no obvious separation between male and female samples along PC1 and PC2, but sex differences may still exist in later components or in single genes, as the linear models in 05_analysis_1 show for the sex chromosome genes.
+
+## PC1 vs PC2 by age
+
+```{r}
+pca_age <- pca_aug |>
+  ggplot(aes(x = .fittedPC1, y = .fittedPC2, colour = age)) +
+  geom_point(size = 2, alpha = 0.7) +
+  scale_colour_viridis_c() +
+  labs(x = pc1_label, y = pc2_label,
+       colour = "Age", title = "PCA coloured by age") +
+  theme_minimal()
+
+pca_age
+
+ggsave("../results/06_pca_age.png", pca_age, width = 6, height = 5)
+```
+
+No clear age gradient is visible along PC1 or PC2, so age does not seem to be what drives the main variation in the data.
+
+## Genes with the largest weight on PC1
+
+```{r}
+pc1_top <- pca_fit |>
+  tidy(matrix = "rotation") |>
+  filter(PC == 1) |>
+  slice_max(abs(value), n = 20) |>
+  left_join(probemap, by = c("column" = "gene")) |>
+  mutate(symbol = coalesce(symbol, column),
+         symbol = fct_reorder(symbol, value))
+
+pc1_plot <- pc1_top |>
+  ggplot(aes(x = value, y = symbol)) +
+  geom_col(fill = "steelblue") +
+  labs(x = "Loading on PC1", y = "",
+       title = "Top 20 genes by absolute loading on PC1") +
+  theme_minimal()
+
+pc1_plot
+
+ggsave("../results/06_pc1_loadings.png", pc1_plot, width = 6, height = 5)
+```
+
+PC1 and PC2 may reflect biological differences between the leukaemias, such as differentiation state or genetic subtype, but they may also reflect technical effects, and since we do not have subtype or mutation data, the genes above are only a hint and do not show what causes the variation.
