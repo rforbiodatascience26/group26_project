@@ -90,6 +90,7 @@ sample_summary <- tibble(
   mutate(stage = fct_inorder(stage))
 
 # Metadata records before and after matching
+
 sample_summary |>
   ggplot(aes(x = stage,
              y = records,
