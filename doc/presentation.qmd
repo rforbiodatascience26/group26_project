@@ -21,24 +21,28 @@ library("tidyverse")
 library("patchwork")
 library("ggrepel")
 
-col_male   <- "#4F9FC4"
+col_male <- "#4F9FC4"
 col_female <- "#E0787F"
 col_before <- "#E0787F"
-col_after  <- "#4F9FC4"
-bg         <- "#002b36"
+col_after <- "#4F9FC4"
+col_background <- "#002b36"
 
 theme_moon <- function(base_size = 14) {
   theme_minimal(base_size = base_size) +
     theme(
-      plot.background    = element_rect(fill = bg, color = NA),
-      panel.background   = element_rect(fill = bg, color = NA),
-      panel.grid.major.y = element_line(color = "#0f4552", linewidth = 0.4),
+      plot.background = element_rect(fill = col_background,
+                                     color = NA),
+      panel.background = element_rect(fill = col_background,
+                                      color = NA),
+      panel.grid.major.y = element_line(color = "#0f4552",
+                                        linewidth = 0.4),
       panel.grid.major.x = element_blank(),
-      panel.grid.minor   = element_blank(),
-      text       = element_text(color = "#93a1a1"),
-      axis.text  = element_text(color = "#93a1a1"),
+      panel.grid.minor = element_blank(),
+      text = element_text(color = "#93a1a1"),
+      axis.text = element_text(color = "#93a1a1"),
       axis.title = element_text(color = "#93a1a1"),
-      plot.title = element_text(color = "#eee8d5", face = "bold",
+      plot.title = element_text(color = "#eee8d5",
+                                face = "bold",
                                 size = base_size + 2),
       plot.title.position = "plot",
       legend.position = "none"
@@ -65,6 +69,8 @@ TCGA-LAML gene expression data and clinical metadata
 60660 gene identifiers
 
 151 samples (84 males, 67 females)
+
+wide -> long format
 :::
 
 ::: {.column width="60%"}
@@ -79,17 +85,21 @@ processed_metadata <- read_tsv("../data/02_dat_clean_meta.tsv.gz")
 # Summary table with metadata record counts
 sample_summary <- tibble(
   stage = c("Before matching", "After matching"),
-  records = c(nrow(raw_metadata),
-              nrow(processed_metadata))
+  records = c(nrow(raw_metadata), nrow(processed_metadata))
 ) |>
   mutate(stage = fct_inorder(stage))
 
 # Metadata records before and after matching
-ggplot(sample_summary,
-       aes(x = stage, y = records, fill = stage)) +
+sample_summary |>
+  ggplot(aes(x = stage,
+             y = records,
+             fill = stage)) +
   geom_col(width = 0.5) +
   geom_text(aes(label = records),
-            vjust = -0.6, size = 5, fontface = "bold", color = "#eee8d5") +
+            vjust = -0.6,
+            size = 5,
+            fontface = "bold",
+            color = "#eee8d5") +
   scale_fill_manual(values = c("Before matching" = col_before,
                                "After matching" = col_after)) +
   scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
@@ -109,34 +119,55 @@ ggplot(sample_summary,
 #| fig-width: 12
 #| fig-height: 5
 #| fig-align: center
-p1 <- ggplot(processed_metadata,
-             aes(x = gender.demographic, fill = gender.demographic)) +
+gender_plot <- processed_metadata |>
+  ggplot(aes(x = gender.demographic,
+             fill = gender.demographic)) +
   geom_bar(width = 0.5) +
-  geom_text(stat = "count", aes(label = after_stat(count)),
-            vjust = -0.6, size = 5, fontface = "bold", color = "#eee8d5") +
-  scale_fill_manual(values = c("male" = col_male, "female" = col_female)) +
-  scale_x_discrete(limits = c("male", "female"), labels = c("Male", "Female")) +
+  geom_text(stat = "count",
+            aes(label = after_stat(count)),
+            vjust = -0.6,
+            size = 5,
+            fontface = "bold",
+            color = "#eee8d5") +
+  scale_fill_manual(values = c("male" = col_male,
+                               "female" = col_female)) +
+  scale_x_discrete(limits = c("male", "female"),
+                   labels = c("Male", "Female")) +
   scale_y_continuous(breaks = seq(0, 100, 20),
                      expand = expansion(mult = c(0, 0.15))) +
-  labs(title = "Gender distribution", x = NULL, y = "Number of patients") +
+  labs(title = "Gender distribution",
+       x = NULL,
+       y = "Number of patients") +
   theme_moon()
 
-p2 <- ggplot(processed_metadata,
-             aes(x = gender.demographic, y = age_at_index.demographic,
-                 fill = gender.demographic, color = gender.demographic)) +
-  geom_boxplot(width = 0.5, alpha = 0.25, linewidth = 0.9,
+age_plot <- processed_metadata |>
+  ggplot(aes(x = gender.demographic,
+             y = age_at_index.demographic,
+             fill = gender.demographic,
+             color = gender.demographic)) +
+  geom_boxplot(width = 0.5,
+               alpha = 0.25,
+               linewidth = 0.9,
                outlier.shape = NA) +
-  geom_jitter(width = 0.15, alpha = 0.7, size = 2) +
-  scale_fill_manual(values = c("male" = col_male, "female" = col_female)) +
-  scale_color_manual(values = c("male" = col_male, "female" = col_female)) +
-  scale_x_discrete(limits = c("male", "female"), labels = c("Male", "Female")) +
+  geom_jitter(width = 0.15,
+              alpha = 0.7,
+              size = 2) +
+  scale_fill_manual(values = c("male" = col_male,
+                               "female" = col_female)) +
+  scale_color_manual(values = c("male" = col_male,
+                                "female" = col_female)) +
+  scale_x_discrete(limits = c("male", "female"),
+                   labels = c("Male", "Female")) +
   scale_y_continuous(breaks = seq(20, 90, 10),
                      expand = expansion(mult = c(0.02, 0.08))) +
-  labs(title = "Age by gender", x = NULL, y = "Age (years)") +
+  labs(title = "Age by gender",
+       x = NULL,
+       y = "Age (years)") +
   theme_moon()
 
-p1 + p2 &
-  theme(plot.background = element_rect(fill = bg, color = NA))
+gender_plot + age_plot &
+  theme(plot.background = element_rect(fill = col_background,
+                                       color = NA))
 ```
 
 ------------------------------------------------------------------------
@@ -153,19 +184,24 @@ processed_expression <- read_tsv("../data/02_dat_clean_expr.tsv.gz")
 
 sample_expression <- processed_expression |>
   filter(!is.na(gender.demographic)) |>
-  group_by(sample, gender.demographic) |>
-  summarise(median_expression = median(expression, na.rm = TRUE),
+  group_by(sample,
+           gender.demographic) |>
+  summarise(median_expression = median(expression,
+                                       na.rm = TRUE),
             .groups = "drop")
 
-ggplot(sample_expression,
-       aes(x = median_expression,
-           fill = gender.demographic,
-           color = gender.demographic)) +
-  geom_density(alpha = 0.25, linewidth = 0.9) +
-  scale_fill_manual(values = c("male" = col_male, "female" = col_female),
+sample_expression |>
+  ggplot(aes(x = median_expression,
+             fill = gender.demographic,
+             color = gender.demographic)) +
+  geom_density(alpha = 0.25,
+               linewidth = 0.9) +
+  scale_fill_manual(values = c("male" = col_male,
+                               "female" = col_female),
                     breaks = c("male", "female"),
                     labels = c("Male", "Female")) +
-  scale_color_manual(values = c("male" = col_male, "female" = col_female),
+  scale_color_manual(values = c("male" = col_male,
+                                "female" = col_female),
                      breaks = c("male", "female"),
                      labels = c("Male", "Female")) +
   scale_y_continuous(expand = expansion(mult = c(0, 0.08))) +
@@ -199,29 +235,41 @@ ggplot(sample_expression,
 #| out-width: "100%"
 top_50_genes <- processed_expression |>
   group_by(Ensembl_ID) |>
-  summarise(variance = var(expression, na.rm = TRUE), .groups = "drop") |>
+  summarise(variance = var(expression,
+                           na.rm = TRUE),
+            .groups = "drop") |>
   arrange(desc(variance)) |>
   slice_head(n = 50)
 
-top_50_clean <- sub("\\..*$", "", top_50_genes$Ensembl_ID)
+top_50_clean <- sub(pattern = "\\..*$",
+                    replacement = "",
+                    x = top_50_genes$Ensembl_ID)
 
 gender_heatmap_horiz <- processed_expression |>
   filter(Ensembl_ID %in% top_50_genes$Ensembl_ID,
          !is.na(gender.demographic)) |>
   group_by(Ensembl_ID) |>
-  mutate(expression_scaled = (expression - mean(expression, na.rm = TRUE)) /
-           sd(expression, na.rm = TRUE)) |>
-  group_by(Ensembl_ID, gender.demographic) |>
-  summarise(mean_scaled_expression = mean(expression_scaled, na.rm = TRUE),
+  mutate(
+    expression_scaled = (expression - mean(expression, na.rm = TRUE)) /
+      sd(expression, na.rm = TRUE)
+  ) |>
+  group_by(Ensembl_ID,
+           gender.demographic) |>
+  summarise(mean_scaled_expression = mean(expression_scaled,
+                                          na.rm = TRUE),
             .groups = "drop") |>
-  mutate(gene_label = sub("\\..*$", "", as.character(Ensembl_ID)),
-         gene_label = factor(gene_label, levels = top_50_clean))
+  mutate(gene_label = sub(pattern = "\\..*$",
+                          replacement = "",
+                          x = as.character(Ensembl_ID)),
+         gene_label = factor(gene_label,
+                             levels = top_50_clean))
 
-ggplot(gender_heatmap_horiz,
-       aes(x = gene_label,
-           y = gender.demographic,
-           fill = mean_scaled_expression)) +
-  geom_tile(color = bg, linewidth = 0.4) +
+gender_heatmap_horiz |>
+  ggplot(aes(x = gene_label,
+             y = gender.demographic,
+             fill = mean_scaled_expression)) +
+  geom_tile(color = col_background,
+            linewidth = 0.4) +
   scale_fill_gradient2(low = "#4F9FC4",
                        mid = "#073642",
                        high = "#E0787F",
@@ -232,18 +280,25 @@ ggplot(gender_heatmap_horiz,
                    labels = c("Female", "Male"),
                    expand = c(0, 0)) +
   labs(title = "Highly variable gene expression in TCGA-LAML",
-       subtitle = "Top 50 most variable genes (ordered left to right by variance): mean z-score by gender",
+       subtitle = str_c("Top 50 most variable genes ",
+                        "(ordered left to right by variance): ",
+                        "mean z-score by gender"),
        x = NULL,
        y = NULL) +
   theme_moon(base_size = 12) +
   theme(panel.grid.major.y = element_blank(),
-        axis.text.x = element_text(size = 7.5, family = "mono", angle = 90,
-                                   vjust = 0.5, hjust = 1),
-        axis.text.y = element_text(size = 11, face = "bold",
+        axis.text.x = element_text(size = 7.5,
+                                   family = "mono",
+                                   angle = 90,
+                                   vjust = 0.5,
+                                   hjust = 1),
+        axis.text.y = element_text(size = 11,
+                                   face = "bold",
                                    color = "#eee8d5"),
         legend.position = "top",
         plot.margin = margin(5, 10, 5, 10)) +
-  guides(fill = guide_colorbar(barwidth = 12, barheight = 0.6))
+  guides(fill = guide_colorbar(barwidth = 12,
+                               barheight = 0.6))
 ```
 
 **Color scale:** Mean gene-wise z-score (blue = lower, coral = higher).
@@ -272,8 +327,10 @@ lm_results <- read_tsv("../data/05_dat_lm_results.tsv.gz")
 n_changed <- lm_results |>
   filter(direction != "NS") |>
   nrow()
+
 n_changed_sex <- lm_results |>
-  filter(direction != "NS", sex_chrom) |>
+  filter(direction != "NS",
+         sex_chrom) |>
   nrow()
 ```
 
@@ -284,33 +341,40 @@ n_changed_sex <- lm_results |>
 #| fig-height: 5.5
 #| out-width: "100%"
 volcano_dat <- lm_results |>
-  mutate(gene_group = case_when(direction == "NS" ~ "Not significant",
-                                sex_chrom ~ "X/Y",
-                                TRUE ~ "Autosomal"),
-         label = if_else(direction != "NS",
-                         coalesce(symbol, gene),
-                         ""))
+  mutate(
+    gene_group = case_when(direction == "NS" ~ "Not significant",
+                           sex_chrom ~ "X/Y",
+                           TRUE ~ "Autosomal"),
+    label = if_else(direction != "NS",
+                    coalesce(symbol, gene),
+                    "")
+  )
 
 volcano_dat |>
   ggplot(aes(x = estimate,
              y = -log10(pmax(q_value, 1e-300)),
-             colour = gene_group,
+             color = gene_group,
              label = label)) +
-  geom_point(alpha = 0.6, size = 1.2) +
-  geom_vline(xintercept = c(-1, 1), linetype = "dashed",
-             colour = "#586e75") +
-  geom_hline(yintercept = -log10(0.05), linetype = "dashed",
-             colour = "#586e75") +
+  geom_point(alpha = 0.6,
+             size = 1.2) +
+  geom_vline(xintercept = c(-1, 1),
+             linetype = "dashed",
+             color = "#586e75") +
+  geom_hline(yintercept = -log10(0.05),
+             linetype = "dashed",
+             color = "#586e75") +
   geom_text_repel(data = volcano_dat |>
                     filter(label != ""),
-                  size = 3, colour = "#eee8d5",
-                  max.overlaps = Inf, show.legend = FALSE) +
-  scale_colour_manual(values = c("Not significant" = "#586e75",
-                                 "X/Y" = "#E0787F",
-                                 "Autosomal" = "#4F9FC4")) +
+                  size = 3,
+                  color = "#eee8d5",
+                  max.overlaps = Inf,
+                  show.legend = FALSE) +
+  scale_color_manual(values = c("Not significant" = "#586e75",
+                                "X/Y" = "#E0787F",
+                                "Autosomal" = "#4F9FC4")) +
   labs(x = "log2 fold change (male vs female)",
        y = "-log10(q value)",
-       colour = NULL,
+       color = NULL,
        title = "Male vs female, 151 AML patients") +
   theme_moon() +
   theme(legend.position = "top")
@@ -343,24 +407,7 @@ ora_genes <- read_tsv("../data/07_dat_ora_genes.tsv")
 
 :::::::: columns
 ::: {.column width="33%" style="text-align: left; font-size: 0.75em;"}
-[**1. Define DEGs and background**]{style="color: #eee8d5;"}
-
-```{.r code-line-numbers="false"}
-deg_genes <- lm_results |>
-  filter(q_value < 0.05) |>
-  pull(gene_id) |>
-  unique()
-
-background_genes <- lm_results |>
-  pull(gene_id) |>
-  unique()
-```
-
-[53 DEGs out of 20,416 tested genes]{style="font-size: 0.8em;"}
-:::
-
-::: {.column width="33%" style="text-align: left; font-size: 0.75em;"}
-[**2. Retrieve GO Biological Processes**]{style="color: #eee8d5;"}
+[**. Retrieve GO Biological Processes**]{style="color: #eee8d5;"}
 
 ```{.r code-line-numbers="false"}
 bp_df <- msigdbr(
@@ -374,11 +421,30 @@ bp_df <- msigdbr(
 :::
 
 ::: {.column width="33%" style="text-align: left; font-size: 0.75em;"}
+[**2. Define DEGs and background**]{style="color: #eee8d5;"}
+
+```{.r code-line-numbers="false"}
+deg_go <- intersect(
+  deg_genes,
+  bp_df$ensembl_gene
+)
+
+background_go <- intersect(
+  background_genes,
+  bp_df$ensembl_gene
+)
+```
+
+[24 DEGs and 12,289 backgroud genes are present in the GO:BP collection]{style="font-size: 0.8em;"}
+:::
+
+::: {.column width="33%" style="text-align: left; font-size: 0.75em;"}
 [**3. Test for enrichment**]{style="color: #eee8d5;"}
 
 ```{.r code-line-numbers="false"}
 fisher.test(
-  matrix(c(a, b, c, d), nrow = 2),
+  matrix(c(a, b, c, d),
+         nrow = 2),
   alternative = "greater"
 )
 ```
@@ -418,16 +484,27 @@ fisher.test(
 #| fig-height: 4.5
 #| out-width: "100%"
 ora_pathways |>
-  mutate(pathway = str_remove(gs_name, "^GOBP_"),
-         pathway = str_replace_all(pathway, "_", " "),
-         pathway = str_wrap(str_to_sentence(pathway), 20),
-         pathway = fct_reorder(pathway, -log10(q_value))) |>
-  ggplot(aes(x = -log10(q_value), y = pathway)) +
-  geom_col(fill = col_after, width = 0.6) +
-  geom_vline(xintercept = -log10(0.05), linetype = "dashed",
-             colour = "#586e75") +
+  mutate(pathway = str_remove(gs_name,
+                              pattern = "^GOBP_"),
+         pathway = str_replace_all(pathway,
+                                   pattern = "_",
+                                   replacement = " "),
+         pathway = str_wrap(str_to_sentence(pathway),
+                            width = 20),
+         pathway = fct_reorder(pathway,
+                               -log10(q_value))) |>
+  ggplot(aes(x = -log10(q_value),
+             y = pathway)) +
+  geom_col(fill = col_after,
+           width = 0.6) +
+  geom_vline(xintercept = -log10(0.05),
+             linetype = "dashed",
+             color = "#586e75") +
   geom_text(aes(label = signif(q_value, 2)),
-            hjust = -0.2, size = 4, fontface = "bold", color = "#eee8d5") +
+            hjust = -0.2,
+            size = 4,
+            fontface = "bold",
+            color = "#eee8d5") +
   scale_x_continuous(expand = expansion(mult = c(0, 0.25))) +
   labs(title = "Enriched GO Biological Processes",
        x = "-log10(q value)",
@@ -446,16 +523,26 @@ ora_pathways |>
 #| fig-height: 4.5
 #| out-width: "100%"
 ora_genes |>
-  mutate(symbol = fct_reorder(symbol, estimate),
-         chrom = str_remove(chrom, "chr")) |>
-  ggplot(aes(x = estimate, y = symbol, fill = chrom)) +
+  mutate(symbol = fct_reorder(symbol,
+                              estimate),
+         chrom = str_remove(chrom,
+                            pattern = "chr")) |>
+  ggplot(aes(x = estimate,
+             y = symbol,
+             fill = chrom)) +
   geom_col(width = 0.6) +
-  geom_vline(xintercept = 0, linetype = "dashed", colour = "#586e75") +
+  geom_vline(xintercept = 0,
+             linetype = "dashed",
+             color = "#586e75") +
   geom_text(aes(label = round(estimate, 1),
                 hjust = if_else(estimate > 0, -0.2, 1.2)),
-            size = 4, fontface = "bold", color = "#eee8d5") +
-  scale_fill_manual(values = c("X" = col_female, "Y" = col_male),
-                    labels = c("X" = "chrX", "Y" = "chrY")) +
+            size = 4,
+            fontface = "bold",
+            color = "#eee8d5") +
+  scale_fill_manual(values = c("X" = col_female,
+                               "Y" = col_male),
+                    labels = c("X" = "chrX",
+                               "Y" = "chrY")) +
   scale_x_continuous(expand = expansion(mult = 0.2)) +
   labs(title = "Genes driving the enrichment",
        x = "log2 fold change (male vs female)",
@@ -463,7 +550,8 @@ ora_genes |>
        fill = NULL) +
   theme_moon() +
   theme(legend.position = "top",
-        axis.text.y = element_text(color = "#eee8d5", face = "bold"),
+        axis.text.y = element_text(color = "#eee8d5",
+                                   face = "bold"),
         panel.grid.major.x = element_line(color = "#0f4552",
                                           linewidth = 0.4),
         panel.grid.major.y = element_blank())

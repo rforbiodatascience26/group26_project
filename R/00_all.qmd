@@ -1,0 +1,82 @@
+---
+title: "00_all"
+format: html
+editor: visual
+---
+
+## loading data
+
+This document loads and inspects the clinical metadata and gene expression data for acute myeloid leukemia (TCGA-LAML).
+
+## Loading libraries
+
+```{r}
+#| message: false
+
+library("tidyverse")
+```
+
+## Loading the data
+
+```{r}
+laml_metadata <- read_rds(
+  file = "../data/_raw/laml_metadata.rds"
+)
+
+laml_expression <- read_rds(
+  file = "../data/_raw/laml_counts.rds"
+)
+```
+
+## Data description
+
+### Metadata
+
+```{r}
+glimpse(laml_metadata)
+
+dim(laml_metadata)
+
+names(laml_metadata)
+```
+
+The metadata dataset contains 278 rows and 72 columns, with each row representing a sample and each column containing information about the sample or its associated patient. Multiple samples can belong to the same patient, so the number of samples does not necessarily correspond to the number of unique patients.
+
+### Gene expression data
+
+```{r}
+glimpse(laml_expression)
+
+dim(laml_expression)
+
+names(laml_expression)
+```
+
+The expression dataset is organised in wide format, with genes in rows and individual samples in columns. The `Ensembl_ID`column contains the gene identifiers.
+
+```{r}
+# Inspect the distribution of expression values for the first sample
+laml_expression |>
+  pull(2) |>
+  summary()
+```
+
+Expression values in the inspected sample range from 0 to 19.323. As mentioned in the UCSC Xena Platform, the data are (log2 + 1) transformed.
+
+## Saving loaded data
+
+Save the loaded datasets as compressed TSV files while preserving the original data in `data/_raw/`.
+
+```{r}
+# Save the loaded metadata
+write_tsv(
+  laml_metadata,
+  file = "../data/01_dat_load_meta.tsv.gz"
+)
+
+# Save the loaded gene expression data
+write_tsv(
+  laml_expression,
+  file = "../data/01_dat_load_expr.tsv.gz"
+)
+```
