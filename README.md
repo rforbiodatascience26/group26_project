@@ -14,7 +14,7 @@
 
 ### Presentation
 
-[Direct link](https://raw.githack.com/rforbiodatascience26/group26_project/main/results/presentation.html)
+[Direct link](https://raw.githack.com/rforbiodatascience26/group26_project/main/doc/presentation.html)
 
 ### Data sources:
 
