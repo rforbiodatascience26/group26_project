@@ -9,6 +9,16 @@ format:
     transition: slide
     background-transition: fade
     embed-resources: true
+    slide-number: c/t
+    include-in-header:
+      - text: |
+          <style>
+          .reveal .slide-number {
+            font-size: 14px;
+            color: #93a1a1;
+            background-color: transparent;
+          }
+          </style>
 execute:
   echo: false
   warning: false
@@ -70,7 +80,7 @@ TCGA-LAML gene expression data and clinical metadata
 
 151 samples (84 males, 67 females)
 
-wide -> long format
+wide → long format
 :::
 
 ::: {.column width="60%"}
@@ -171,11 +181,23 @@ gender_plot + age_plot &
                                        color = NA))
 ```
 
+::: {style="font-size: 0.6em;"}
+**151 AML patients** (84 male, 67 female), with overlapping age distributions
+:::
+
 ------------------------------------------------------------------------
 
 ## Gene Expression Distribution {.center style="text-align: center;"}
 
 ::::: columns
+::: {.column width="40%" style="text-align: left; font-size: 0.6em; line-height: 1.35;"}
+**Global baseline:** sample medians overlap closely between genders
+
+**Shape:** both groups are bimodal
+
+**Limit:** similar medians do not rule out single-gene differences
+:::
+
 ::: {.column width="60%"}
 ```{r}
 #| fig-width: 6.5
@@ -216,14 +238,6 @@ sample_expression |>
   theme(legend.position = "top")
 ```
 :::
-
-::: {.column width="40%" style="text-align: left; font-size: 0.6em; line-height: 1.35;"}
-**Global baseline:** sample medians overlap closely between genders
-
-**Shape:** both groups are bimodal
-
-**Limit:** similar medians do not rule out single-gene differences
-:::
 :::::
 
 ------------------------------------------------------------------------
@@ -232,42 +246,53 @@ sample_expression |>
 
 ```{r}
 #| fig-width: 12
-#| fig-height: 3.3
+#| fig-height: 3.6
 #| out-width: "100%"
-top_50_genes <- processed_expression |>
+# The wide file has ~20,000 gene columns: enlarge the read buffer
+Sys.setenv("VROOM_CONNECTION_SIZE" = "5000000")
+
+augmented_data <- read_tsv("../data/03_dat_aug.tsv.gz")
+
+augmented_long <- augmented_data |>
+  pivot_longer(cols = starts_with("ENSG"),
+               names_to = "Ensembl_ID",
+               values_to = "expression")
+
+# Select the 50 most variable genes
+top_50_genes <- augmented_long |>
   group_by(Ensembl_ID) |>
   summarise(variance = var(expression,
                            na.rm = TRUE),
             .groups = "drop") |>
+  slice_max(variance,
+            n = 50,
+            with_ties = FALSE)
+
+# Gene order left to right by decreasing variance
+gene_order <- top_50_genes |>
   arrange(desc(variance)) |>
-  slice_head(n = 50)
+  pull(Ensembl_ID) |>
+  str_remove(pattern = "\\..*$")
 
-top_50_clean <- sub(pattern = "\\..*$",
-                    replacement = "",
-                    x = top_50_genes$Ensembl_ID)
-
-gender_heatmap_horiz <- processed_expression |>
-  filter(Ensembl_ID %in% top_50_genes$Ensembl_ID,
-         !is.na(gender.demographic)) |>
+# Mean z-score of each selected gene by gender
+gender_heatmap <- augmented_long |>
+  semi_join(top_50_genes,
+            by = "Ensembl_ID") |>
   group_by(Ensembl_ID) |>
-  mutate(
-    expression_scaled = (expression - mean(expression, na.rm = TRUE)) /
-      sd(expression, na.rm = TRUE)
-  ) |>
+  mutate(expression_scaled = as.numeric(scale(expression))) |>
   group_by(Ensembl_ID,
-           gender.demographic) |>
+           gender) |>
   summarise(mean_scaled_expression = mean(expression_scaled,
                                           na.rm = TRUE),
             .groups = "drop") |>
-  mutate(gene_label = sub(pattern = "\\..*$",
-                          replacement = "",
-                          x = as.character(Ensembl_ID)),
+  mutate(gene_label = str_remove(Ensembl_ID,
+                                 pattern = "\\..*$"),
          gene_label = factor(gene_label,
-                             levels = top_50_clean))
+                             levels = gene_order))
 
-gender_heatmap_horiz |>
+gender_heatmap |>
   ggplot(aes(x = gene_label,
-             y = gender.demographic,
+             y = gender,
              fill = mean_scaled_expression)) +
   geom_tile(color = col_background,
             linewidth = 0.4) +
@@ -302,11 +327,19 @@ gender_heatmap_horiz |>
                                barheight = 0.6))
 ```
 
-**Color scale:** Mean gene-wise z-score (blue = lower, coral = higher).
+::::: {style="display: flex; gap: 1.5em; text-align: left; font-size: 0.5em; line-height: 1.35; margin-top: 0.3em;"}
+::: {style="flex: 1;"}
+**Method:** Top 50 most variable genes from normalized and filtered data
+:::
 
-**Main pattern:** Top variable genes show group contrasts (e.g., sex-linked transcripts).
+::: {style="flex: 1;"}
+**Main finding:** Some genes show contrasting expression patterns between genders
+:::
 
-**Exploratory limit:** Ranked by total variance, not formal differential expression tests.
+::: {style="flex: 1;"}
+**Limitation:** High variability doesn't necessarily mean a gene differs significantly between genders
+:::
+:::::
 
 ------------------------------------------------------------------------
 
@@ -393,7 +426,6 @@ Autosomal hits: mostly pseudogenes (**mapping artefact**)
 
 ------------------------------------------------------------------------
 
-
 ## Over-Representation Analysis {.center style="text-align: center;"}
 
 ```{r}
@@ -402,13 +434,13 @@ ora_pathways <- read_tsv("../data/07_dat_ora_pathways.tsv")
 ora_genes <- read_tsv("../data/07_dat_ora_genes.tsv")
 ```
 
-::: {style="font-size: 0.6em; color: #93a1a1; margin-bottom: 0.4em;"}
-**Goal:** identify biological processes over-represented among differentially expressed genes
+::: {style="font-size: 0.55em; color: #93a1a1; margin-bottom: 0.6em;"}
+**Goal:** find biological processes over-represented among the differentially expressed genes
 :::
 
-:::::::: columns
-::: {.column width="33%" style="text-align: left; font-size: 0.75em;"}
-[**. Retrieve GO Biological Processes**]{style="color: #eee8d5;"}
+::::::: {style="display: flex; gap: 1em; text-align: left; font-size: 0.7em;"}
+::: {style="flex: 1; min-width: 0;"}
+[**1. GO:BP gene sets**]{style="color: #eee8d5;"}
 
 ```{.r code-line-numbers="false"}
 bp_df <- msigdbr(
@@ -417,29 +449,24 @@ bp_df <- msigdbr(
   subcategory = "GO:BP"
 )
 ```
-
-[Gene Ontology Biological Process gene sets]{style="font-size: 0.8em;"}
 :::
 
-::: {.column width="33%" style="text-align: left; font-size: 0.75em;"}
-[**2. Define DEGs and background**]{style="color: #eee8d5;"}
+::: {style="flex: 1; min-width: 0;"}
+[**2. DEGs and background in GO:BP**]{style="color: #eee8d5;"}
 
 ```{.r code-line-numbers="false"}
 deg_go <- intersect(
   deg_genes,
   bp_df$ensembl_gene
 )
-
 background_go <- intersect(
   background_genes,
   bp_df$ensembl_gene
 )
 ```
-
-[24 DEGs and 12,289 backgroud genes are present in the GO:BP collection]{style="font-size: 0.8em;"}
 :::
 
-::: {.column width="33%" style="text-align: left; font-size: 0.75em;"}
+::: {style="flex: 1; min-width: 0;"}
 [**3. Test for enrichment**]{style="color: #eee8d5;"}
 
 ```{.r code-line-numbers="false"}
@@ -450,29 +477,31 @@ fisher.test(
 )
 ```
 
-[Fisher's exact test + Benjamini–Hochberg correction (FDR < 0.05)]{style="font-size: 0.8em;"}
+[Benjamini–Hochberg, FDR \< 0.05]{style="font-size: 0.8em;"}
 :::
-::::::::
+:::::::
 
-::::: {style="display: flex; justify-content: space-around; margin-top: 0.5em;"}
+::::::: {style="display: flex; justify-content: space-around; margin-top: 0.8em;"}
 ::: {style="text-align: center;"}
-[53]{style="font-size: 1.8em; font-weight: bold; color: #E0787F;"}
-
-[DEGs]{style="font-size: 0.6em;"}
-:::
-
-::: {style="text-align: center;"}
-[24]{style="font-size: 1.8em; font-weight: bold; color: #4F9FC4;"}
-
-[DEGs represented in GO:BP]{style="font-size: 0.6em;"}
+[53]{style="font-size: 1.4em; font-weight: bold; color: #E0787F;"}<br>
+[DEGs (q \< 0.05)]{style="font-size: 0.5em;"}
 :::
 
 ::: {style="text-align: center;"}
-[`r nrow(ora_pathways)`]{style="font-size: 1.8em; font-weight: bold; color: #eee8d5;"}
-
-[Significant processes]{style="font-size: 0.6em;"}
+[24]{style="font-size: 1.4em; font-weight: bold; color: #4F9FC4;"}<br>
+[DEGs in GO:BP]{style="font-size: 0.5em;"}
 :::
-:::::
+
+::: {style="text-align: center;"}
+[12,289]{style="font-size: 1.4em; font-weight: bold; color: #93a1a1;"}<br>
+[background genes in GO:BP]{style="font-size: 0.5em;"}
+:::
+
+::: {style="text-align: center;"}
+[`r nrow(ora_pathways)`]{style="font-size: 1.4em; font-weight: bold; color: #eee8d5;"}<br>
+[significant processes]{style="font-size: 0.5em;"}
+:::
+:::::::
 
 ------------------------------------------------------------------------
 
@@ -563,7 +592,6 @@ ora_genes |>
 ::: {style="font-size: 0.6em;"}
 The enrichment in **demethylation**-related processes is driven by four genes on the sex chromosomes: [KDM5C]{style="color: #E0787F; font-weight: bold;"} and [KDM6A]{style="color: #E0787F; font-weight: bold;"} (X), [KDM5D]{style="color: #4F9FC4; font-weight: bold;"} and [UTY]{style="color: #4F9FC4; font-weight: bold;"} (Y)
 :::
-
 
 ------------------------------------------------------------------------
 
