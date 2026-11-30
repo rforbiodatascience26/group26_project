@@ -14,7 +14,7 @@
 
 ### Presentation
 
-[Direct link](https://teaching.healthtech.dtu.dk/22100/rstudio1/files/Projects/group26_project/results/presentation.html#/title-slide)
+[Direct link](https://raw.githubusercontent.com/rforbiodatascience26/group26_project/refs/heads/main/results/presentation.html)
 
 ### Data sources:
 
