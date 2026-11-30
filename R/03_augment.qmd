@@ -1,60 +1,62 @@
 ---
 title: "Augment: normalised expression per sample"
 format: html
-execute:
-  warning: false
 ---
 
 ## Load libraries
 
 ```{r}
 #| message: false
+#| warning: false
 library("tidyverse")
 ```
 
 ## Load data
 
-We start from the wrangled files in `data`:
+We start from the files written by `02_clean.qmd`:
 
--   `02_dat_clean_expr.tsv.gz`: one row per gene per sample, with the expression on the log2(count + 1) scale (60,660 genes, 151 samples)
--   `02_dat_clean_meta.tsv.gz`: one row per sample, for the same 151 samples
+- `02_dat_clean_expr.tsv.gz`: one row per gene per sample (60,660 genes, 151 samples)
+- `02_dat_clean_meta.tsv.gz`: one row per sample, for the same 151 samples
+
+The expression values come from the STAR counts of the GDC hub on UCSC Xena, which are stored as log2(count + 1) (Goldman et al. 2020).
 
 ```{r}
+#| message: false
 expr_long <- read_tsv("../data/02_dat_clean_expr.tsv.gz") |>
-  select(Ensembl_ID,
-         sample,
-         log2_count = expression)
+  select(Ensembl_ID, sample, log2_count = expression)
 
-samples <- read_tsv("../data/02_dat_clean_meta.tsv.gz") |>
+meta <- read_tsv("../data/02_dat_clean_meta.tsv.gz")
+
+samples <- meta |>
   select(sample,
-         patient = submitter_id,
-         gender = gender.demographic,
+         patient = submitter_id, gender = gender.demographic,
          age = age_at_index.demographic)
 ```
 
 All 151 samples are peripheral blood from the same tissue source site (Washington University), so specimen type and site are not kept as variables.
 
-```{r}
-samples |>
-  count(gender)
-```
-
 ## Check the scale of the values
 
-If the values are log2(count + 1), then 2\^x - 1 should give whole numbers.
+If the values are stored as log2(count + 1), then 2^x - 1 should give whole numbers, and since zeros always pass this test, we only check the non-zero values.
 
 ```{r}
 set.seed(42)
 
-expr_long |>
+scale_check <- expr_long |>
+  filter(log2_count > 0) |>
   slice_sample(n = 10000) |>
   mutate(count = 2^log2_count - 1) |>
   summarise(frac_whole_numbers = mean(abs(count - round(count)) < 1e-6))
+scale_check
+
+frac_whole <- scale_check |> pull(frac_whole_numbers)
 ```
+
+`r round(100 * frac_whole, 1)`% of 10,000 random non-zero values become whole numbers after 2^x - 1, which TPM or FPKM values would not do, so the check supports that the values are log2(count + 1) and that we can go back to raw counts.
 
 ## Normalise for library size
 
-Samples are sequenced to different depths, so the raw counts are not comparable between samples. We go back to raw counts, divide by the total number of counts in each sample (counts per million, CPM) and take log2(CPM + 1). The library size is computed on all genes, before the low expression filter.
+We go back to the raw counts and compute log2(CPM + 1), where the library size of each sample is computed on all genes before the low expression filter is applied. We first tried taking the log of the CPM values directly, but many genes have 0 counts in some samples and log2(0) is minus infinity, which made the linear models and the PCA later in the pipeline fail, so we add 1 before taking the log, which turns a zero into log2(1) = 0.
 
 ```{r}
 expr_long <- expr_long |>
@@ -66,9 +68,11 @@ expr_long <- expr_long |>
   select(Ensembl_ID, sample, log2_expr)
 ```
 
+CPM only corrects for differences in sequencing depth between samples and not for other biases, such as differences in RNA composition, which is a limitation of this simple approach.
+
 ## Remove genes with low expression
 
-Genes that are hardly expressed only add noise and make the per-gene models slower. We keep genes with log2(CPM + 1) \> 1 in at least 20% of the samples.
+We keep genes with log2(CPM + 1) > 1, that is CPM > 1, in at least 20% of the samples (31 of 151), and since this is smaller than the smallest group (67 females, 44%), a gene that is expressed in only one sex is still kept.
 
 ```{r}
 genes_to_keep <- expr_long |>
@@ -86,8 +90,6 @@ n_genes_after <- nrow(genes_to_keep)
 
 ## One row per sample
 
-The analyses need one row per sample and one column per gene, joined with the sample information.
-
 ```{r}
 dat_aug <- expr_long |>
   semi_join(genes_to_keep, by = "Ensembl_ID") |>
@@ -98,19 +100,8 @@ dat_aug <- samples |>
   inner_join(dat_aug, by = "sample")
 ```
 
-Check that no samples were lost in the join (we expect 151 samples, 67 female and 84 male).
-
-```{r}
-samples |>
-  anti_join(dat_aug, by = "sample") |>
-  count(name = "n_samples_not_matched")
-
-dat_aug |>
-  count(gender)
-```
-
 ## Save
 
 ```{r}
-write_tsv(dat_aug, "../data/03_dat_aug.tsv.gz")
+write_tsv(dat_aug, file = "../data/03_dat_aug.tsv.gz")
 ```
