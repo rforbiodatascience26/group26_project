@@ -4,9 +4,7 @@ format: html
 editor: visual
 ---
 
-## loading data
-
-This document loads and inspects the clinical metadata and gene expression data for acute myeloid leukemia (TCGA-LAML).
+# Data loading
 
 ## Loading libraries
 
@@ -14,6 +12,9 @@ This document loads and inspects the clinical metadata and gene expression data 
 #| message: false
 
 library("tidyverse")
+library("broom")
+library("ggrepel")
+library("msigdbr")
 ```
 
 ## Loading the data
@@ -80,3 +81,1321 @@ write_tsv(
   file = "../data/01_dat_load_expr.tsv.gz"
 )
 ```
+
+### Checking gene identifiers
+
+Check the completeness and uniqueness of gene identifiers before reshaping the expression data.
+
+```{r}
+laml_expression |>
+  summarise(
+    total_rows = n(),
+    unique_gene_ids = n_distinct(Ensembl_ID),
+    missing_gene_ids = sum(is.na(Ensembl_ID))
+  )
+```
+
+All 60,660 gene identifiers are unique and non-missing. No gene identifier cleaning is required.
+
+### Checking and matching samples
+
+#### Checking for duplicate sample identifiers
+
+```{r}
+# Count how many times each sample ID occurs
+laml_metadata |>
+  count(sample,
+        sort = TRUE) |>
+  filter(n > 1)
+```
+
+```{r}
+laml_metadata |>
+  summarise(
+    metadata_rows = n(),
+    unique_samples = n_distinct(sample),
+    unique_patients = n_distinct(submitter_id)
+  )
+```
+
+The metadata contains 278 unique samples from 200 patients. Multiple samples can originate from the same patient; therefore, we retain all sample-level records before matching.
+
+#### Checking missing values and gender distribution
+
+```{r}
+# Count missing values in selected metadata columns
+laml_metadata |>
+  summarise(
+    missing_gender = sum(is.na(gender.demographic)),
+    missing_age = sum(is.na(age_at_index.demographic)),
+    missing_sample = sum(is.na(sample)),
+    missing_patient = sum(is.na(submitter_id))
+  )
+```
+
+```{r}
+# Count metadata records in each gender category
+laml_metadata |>
+  count(gender.demographic,
+        sort = TRUE)
+```
+
+There are no missing values in the gender, age, sample and patient identifier columns. The metadata contains 150 male and 128 female records. \#### Matching metadata to expression samples
+
+```{r}
+# Extract sample identifiers from the expression dataset
+expression_samples <- laml_expression |>
+  select(-Ensembl_ID) |>
+  names() |>
+  tibble(sample = _)
+```
+
+```{r}
+expression_samples |>
+  anti_join(laml_metadata,
+            by = "sample") |>
+  count(name = "missing_metadata")
+```
+
+```{r}
+laml_metadata |>
+  anti_join(expression_samples,
+            by = "sample") |>
+  count(name = "unmatched_metadata")
+```
+
+All expression samples have corresponding metadata. However, 127 metadata records have no corresponding expression measurements and are excluded from the matched dataset.
+
+```{r}
+# Keep metadata records for samples present in the expression matrix
+laml_metadata_matched <- laml_metadata |>
+  semi_join(expression_samples,
+            by = "sample")
+```
+
+```{r}
+# Check the number of samples and patients in the matched metadata
+laml_metadata_matched |>
+  summarise(
+    metadata_rows = n(),
+    unique_samples = n_distinct(sample),
+    unique_patients = n_distinct(submitter_id)
+  )
+```
+
+```{r}
+# Count gender categories among samples in the expression matrix
+laml_metadata_matched |>
+  count(gender.demographic,
+        sort = TRUE)
+```
+
+After matching, 151 samples from 151 unique patients remain, comprising 84 male and 67 female patients. Each patient contributes one expression sample.
+
+### Reshaping expression data
+
+The expression dataset is organised in a wide format, where each row represents a gene and each sample has its own column. To prepare the data for subsequent analysis, we reshape the expression data into a long format and combine it with the corresponding patient metadata.
+
+#### Testing the reshaping and metadata join on a subset
+
+Test the reshaping and metadata join on a subset of ten genes before applying the procedure to the complete dataset.
+
+```{r}
+# Select the first 10 genes to test the reshaping
+laml_expression_test <- laml_expression |>
+  slice_head(n = 10)
+```
+
+```{r}
+# Reshape the expression data from wide to long format
+laml_expression_test_long <- laml_expression_test |>
+  pivot_longer(
+    cols = -Ensembl_ID,
+    names_to = "sample",
+    values_to = "expression"
+  )
+
+# Inspect the reshaped expression data
+glimpse(laml_expression_test_long)
+
+# Check the number of rows and columns
+dim(laml_expression_test_long)
+```
+
+```{r}
+# Add gender information to the expression data
+laml_expression_test_joined <- laml_expression_test_long |>
+  left_join(
+    laml_metadata_matched |>
+      select(sample,
+             gender.demographic),
+    by = "sample"
+  )
+
+# Inspect the joined dataset
+glimpse(laml_expression_test_joined)
+```
+
+```{r}
+# Count observations in each gender category
+laml_expression_test_joined |>
+  count(gender.demographic,
+        sort = TRUE)
+
+# Check for missing gender information after joining
+laml_expression_test_joined |>
+  summarise(
+    missing_gender = sum(is.na(gender.demographic))
+  )
+```
+
+The test produces 1,510 gene–sample observations with no missing gender information, confirming that the reshaping and joining procedures work as intended.
+
+#### Reshaping the complete dataset
+
+We apply the same transformation to the complete expression dataset.
+
+```{r}
+# Reshape the complete expression dataset into long format
+laml_expression_long <- laml_expression |>
+  pivot_longer(
+    cols = -Ensembl_ID,
+    names_to = "sample",
+    values_to = "expression"
+  )
+```
+
+```{r}
+# Inspect the reshaped expression dataset
+glimpse(laml_expression_long)
+
+# Check the dimensions
+dim(laml_expression_long)
+```
+
+The reshaped dataset contains 9,159,660 observations, corresponding to 60,660 genes measured across 151 samples.
+
+### Combining expression data with metadata
+
+After reshaping the expression data, we combine it with the matched metadata using the sample identifier.
+
+```{r}
+# Add gender information to the complete expression dataset
+laml_expression_joined <- laml_expression_long |>
+  left_join(
+    laml_metadata_matched |>
+      select(sample,
+             gender.demographic),
+    by = "sample"
+  )
+```
+
+```{r}
+# Check the joined dataset
+laml_expression_joined |>
+  summarise(
+    total_rows = n(),
+    unique_genes = n_distinct(Ensembl_ID),
+    unique_samples = n_distinct(sample),
+    missing_expression = sum(is.na(expression)),
+    infinite_expression = sum(is.infinite(expression)),
+    duplicate_gene_sample = n() - n_distinct(Ensembl_ID,
+                                             sample),
+    missing_gender = sum(is.na(gender.demographic))
+  )
+```
+
+```{r}
+# Count expression observations by gender
+laml_expression_joined |>
+  count(gender.demographic,
+        sort = TRUE)
+```
+
+The final dataset contains 9,159,660 gene–sample observations across 60,660 genes and 151 samples. No missing or infinite expression values, duplicate gene–sample combinations or missing gender information were detected. The cleaned dataset is ready for downstream analysis.
+
+## Saving cleaned data
+
+Save the matched metadata and tidy expression dataset as compressed TSV files for downstream analysis.
+
+```{r}
+# Save the matched metadata
+write_tsv(
+  laml_metadata_matched,
+  file = "../data/02_dat_clean_meta.tsv.gz"
+)
+
+# Save the joined gene expression data
+write_tsv(
+  laml_expression_joined,
+  file = "../data/02_dat_clean_expr.tsv.gz"
+)
+```
+
+# Augmenting data
+
+```{r}
+#| message: false
+
+expr_long <- laml_expression_joined |>
+  select(Ensembl_ID, sample, log2_count = expression)
+
+samples <- laml_metadata_matched |>
+  select(sample,
+         patient = submitter_id, gender = gender.demographic,
+         age = age_at_index.demographic)
+```
+
+All 151 samples are peripheral blood from the same tissue source site (Washington University), so specimen type and site are not kept as variables.
+
+## Check the scale of the values
+
+If the values are stored as log2(count + 1), then 2\^x - 1 should give whole numbers, and since zeros always pass this test, we only check the non-zero values.
+
+```{r}
+set.seed(42)
+
+scale_check <- expr_long |>
+  filter(log2_count > 0) |>
+  slice_sample(n = 10000) |>
+  mutate(count = 2^log2_count - 1) |>
+  summarise(frac_whole_numbers = mean(abs(count - round(count)) < 1e-6))
+scale_check
+
+frac_whole <- scale_check |> pull(frac_whole_numbers)
+```
+
+`r round(100 * frac_whole, 1)`% of 10,000 random non-zero values become whole numbers after 2\^x - 1, which TPM or FPKM values would not do, so the check supports that the values are log2(count + 1) and that we can go back to raw counts.
+
+## Normalise for library size
+
+We go back to the raw counts and compute log2(CPM + 1), where the library size of each sample is computed on all genes before the low expression filter is applied. We first tried taking the log of the CPM values directly, but many genes have 0 counts in some samples and log2(0) is minus infinity, which made the linear models and the PCA later in the pipeline fail, so we add 1 before taking the log, which turns a zero into log2(1) = 0.
+
+```{r}
+expr_long <- expr_long |>
+  mutate(count = round(2^log2_count - 1)) |>
+  group_by(sample) |>
+  mutate(cpm = count / sum(count) * 1e6) |>
+  ungroup() |>
+  mutate(log2_expr = log2(cpm + 1)) |>
+  select(Ensembl_ID, sample, log2_expr)
+```
+
+CPM only corrects for differences in sequencing depth between samples and not for other biases, such as differences in RNA composition, which is a limitation of this simple approach.
+
+## Remove genes with low expression
+
+We keep genes with log2(CPM + 1) \> 1, that is CPM \> 1, in at least 20% of the samples (31 of 151), and since this is smaller than the smallest group (67 females, 44%), a gene that is expressed in only one sex is still kept.
+
+```{r}
+genes_to_keep <- expr_long |>
+  group_by(Ensembl_ID) |>
+  summarise(frac_expressed = mean(log2_expr > 1)) |>
+  filter(frac_expressed >= 0.2)
+
+n_genes_before <- expr_long |>
+  distinct(Ensembl_ID) |>
+  nrow()
+n_genes_after <- nrow(genes_to_keep)
+```
+
+`r format(n_genes_after, big.mark = ",")` of `r format(n_genes_before, big.mark = ",")` genes are kept.
+
+### One row per sample
+
+```{r}
+dat_aug <- expr_long |>
+  semi_join(genes_to_keep, by = "Ensembl_ID") |>
+  pivot_wider(names_from = Ensembl_ID,
+              values_from = log2_expr)
+
+dat_aug <- samples |>
+  inner_join(dat_aug, by = "sample")
+```
+
+## Save
+
+```{r}
+write_tsv(dat_aug, file = "../data/03_dat_aug.tsv.gz")
+```
+
+# Descriptive and Exploratory Analysis of TCGA-LAML
+
+## Dataset Overview
+
+This analysis describes the composition and gene-expression characteristics of the TCGA-LAML dataset. Original and cleaned metadata were used to examine sample matching and demographic characteristics. Cleaned expression data were used to explore sample-level median expression, while the normalized and filtered augmented dataset was used for the highly variable gene heatmap.
+
+### Inspecting the Dataset
+
+The analysis uses the original and cleaned datasets to describe the cohort and metadata matching process. The augmented dataset contains normalized and filtered gene-expression measurements for 151 TCGA-LAML samples, together with patient, gender, and age information. This dataset is used for downstream exploratory expression analysis.
+
+```{r}
+# Increase buffer size for the augmented dataset
+Sys.setenv(VROOM_CONNECTION_SIZE = 10 * 1024 * 1024)
+
+# Load original datasets
+laml_expression <- read_tsv(
+  "../data/01_dat_load_expr.tsv.gz",
+  show_col_types = FALSE
+)
+
+laml_metadata <- read_tsv(
+  "../data/01_dat_load_meta.tsv.gz",
+  show_col_types = FALSE
+)
+
+# Load cleaned datasets
+laml_expression_joined <- read_tsv(
+  "../data/02_dat_clean_expr.tsv.gz",
+  show_col_types = FALSE
+)
+
+laml_metadata_matched <- read_tsv(
+  "../data/02_dat_clean_meta.tsv.gz",
+  show_col_types = FALSE
+)
+
+# Load augmented dataset
+dat_aug <- read_tsv(
+  "../data/03_dat_aug.tsv.gz",
+  show_col_types = FALSE
+)
+```
+
+### Metadata Matching
+
+To examine changes in dataset composition during preprocessing, we compared metadata record counts before and after matching with the gene-expression samples. The original metadata contained 278 records, while the matched dataset contained 151 records, representing a reduction of 127 records.
+
+```{r}
+# Create a summary table containing metadata record counts
+sample_summary <- tibble(
+  stage = c("Before matching", "After matching"),
+  records = c(
+    nrow(laml_metadata),
+    nrow(laml_metadata_matched)
+  )
+)
+
+# Display the summary table
+sample_summary
+
+# Visualize metadata records before and after matching
+metadata_plot <- ggplot(
+  sample_summary,
+  aes(x = stage, y = records, fill = stage)
+) +
+  geom_col(width = 0.6) +
+  geom_text(aes(label = records), vjust = -0.5) +
+  labs(
+    title = "Metadata Records Before and After Matching",
+    x = NULL,
+    y = "Number of metadata records"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+metadata_plot
+```
+
+## Exploratory Data Analysis
+
+### Patient Characteristics
+
+This section explores the demographic characteristics of the TCGA-LAML patients, focusing on gender distribution and age differences between male and female patients. These visualizations provide an overview of the study population and help identify potential demographic differences between the groups.
+
+#### Gender Distribution
+
+We examined the gender distribution of the 151 matched TCGA-LAML samples to assess the representation of male and female patients in the study cohort.
+
+```{r}
+# Create the gender distribution bar chart
+gender_plot <- ggplot(
+  laml_metadata_matched,
+  aes(x = gender.demographic, fill = gender.demographic)
+) +
+  geom_bar(width = 0.6) +
+  geom_text(
+    aes(label = after_stat(count)),
+    stat = "count",
+    vjust = -0.5
+  ) +
+  labs(
+    title = "Gender Distribution of AML Samples",
+    x = "Gender",
+    y = "Number of samples"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+gender_plot
+```
+
+#### Age Distribution by Gender
+
+To explore age differences between male and female AML patients, we compared their age distributions using boxplots with individual data points. This allows us to examine the median age, variability, and potential outliers in each group.
+
+```{r}
+# Create the age distribution boxplot by gender
+age_plot <- ggplot(
+  laml_metadata_matched,
+  aes(
+    x = gender.demographic,
+    y = age_at_index.demographic,
+    fill = gender.demographic
+  )
+) +
+  geom_boxplot(width = 0.5, alpha = 0.6) +
+  geom_jitter(width = 0.15, alpha = 0.5, size = 1.5) +
+  labs(
+    title = "Age Distribution of AML Patients by Gender",
+    x = "Gender",
+    y = "Age (years)"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+age_plot
+```
+
+### **Distribution of Sample-Level Gene Expression**
+
+To explore overall gene-expression patterns before CPM normalization and gene filtering, we calculated the median expression across genes for each sample and compared the distributions between male and female samples.
+
+```{r}
+# Calculate median gene expression for each sample
+sample_expression <- laml_expression_joined |>
+  group_by(sample, gender.demographic) |>
+  summarise(
+    median_expression = median(expression, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+# Visualize the distribution of sample-level medians
+expression_plot <- ggplot(
+  sample_expression,
+  aes(
+    x = median_expression,
+    fill = gender.demographic,
+    color = gender.demographic
+  )
+) +
+  geom_density(alpha = 0.3, linewidth = 1) +
+  labs(
+    title = "Sample-Level Median Gene Expression by Gender",
+    subtitle = "Before CPM normalization and gene filtering",
+    x = "Median log2(count + 1)",
+    y = "Density",
+    fill = "Gender",
+    color = "Gender"
+  ) +
+  theme_minimal(base_size = 12)
+
+expression_plot
+```
+
+The density curves show substantial overlap between male and female samples, with a bimodal pattern in both groups. Although their sample-level median expression distributions are similar, this does not exclude differences in the expression of individual genes.
+
+### Highly Variable Gene Expression Heatmap
+
+To explore gene-level expression variability, we selected the 50 genes with the highest variance across the 151 TCGA-LAML samples using the normalized and filtered expression dataset. Expression values were standardized separately for each gene, and mean standardized expression was calculated for male and female samples.
+
+```{r}
+# Calculate expression variance across samples
+gene_variability <- dat_aug |>
+  pivot_longer(
+    cols = starts_with("ENSG"),
+    names_to = "Ensembl_ID",
+    values_to = "expression"
+  ) |>
+  group_by(Ensembl_ID) |>
+  summarise(
+    variance = var(expression, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+# Select the 50 most variable genes
+top_50_genes <- gene_variability |>
+  slice_max(variance, n = 50, with_ties = FALSE)
+
+# Extract expression values for selected genes
+selected_expression <- dat_aug |>
+  pivot_longer(
+    cols = starts_with("ENSG"),
+    names_to = "Ensembl_ID",
+    values_to = "expression"
+  ) |>
+  semi_join(top_50_genes, by = "Ensembl_ID")
+
+# Standardize expression separately for each gene
+selected_expression <- selected_expression |>
+  group_by(Ensembl_ID) |>
+  mutate(
+    expression_scaled = as.numeric(scale(expression))
+  ) |>
+  ungroup()
+
+# Calculate mean standardized expression by gender
+gender_heatmap <- selected_expression |>
+  group_by(Ensembl_ID, gender) |>
+  summarise(
+    mean_scaled_expression = mean(expression_scaled, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+# Prepare gene labels and order by variability
+gene_order <- top_50_genes |>
+  arrange(variance) |>
+  pull(Ensembl_ID)
+
+gender_heatmap <- gender_heatmap |>
+  mutate(
+    Ensembl_ID = factor(Ensembl_ID, levels = gene_order)
+  )
+```
+
+The heatmap displays the mean standardized expression of the 50 selected genes by gender. Each row represents a gene, while the two columns represent male and female samples. Blue indicates expression below the gene's overall mean, red indicates expression above it, and white indicates values close to the mean.
+
+```{r}
+#| fig-width: 9
+#| fig-height: 14
+#| fig-align: center
+#| out-width: 100%
+
+# Visualize mean standardized expression by gender
+heatmap_plot <- ggplot(
+  gender_heatmap,
+  aes(
+    x = gender,
+    y = Ensembl_ID,
+    fill = mean_scaled_expression
+  )
+) +
+  geom_tile(color = "white", linewidth = 0.3) +
+  scale_y_discrete(
+    labels = function(x) str_remove(x, "\\..*$")
+  ) +
+  scale_fill_gradient2(
+    low = "#4575B4",
+    mid = "white",
+    high = "#D73027",
+    midpoint = 0,
+    name = "Mean scaled\nexpression"
+  ) +
+  labs(
+    title = "Highly Variable Gene Expression in TCGA-LAML",
+    subtitle = "Top 50 variable genes: mean standardized expression by gender",
+    x = "Gender",
+    y = "Ensembl gene ID"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    panel.grid = element_blank(),
+    axis.text.y = element_text(size = 8),
+    axis.text.x = element_text(size = 11),
+    plot.title = element_text(face = "bold", size = 14),
+    plot.subtitle = element_text(size = 10),
+    legend.position = "right"
+  )
+
+heatmap_plot
+```
+
+The heatmap provides an exploratory comparison of expression patterns between male and female AML samples. Differences in color reflect differences in mean standardized expression between the groups. However, the genes were selected based on overall variability rather than statistical significance, so these patterns should not be interpreted as evidence of differential expression without further statistical analysis.
+
+## Exporting Figures
+
+```{r}
+#| include: false
+
+# Save exploratory analysis figures
+ggsave(
+  "../results/04_metadata_matching.png",
+  plot = metadata_plot,
+  width = 8,
+  height = 5,
+  dpi = 300
+)
+
+ggsave(
+  "../results/04_gender_distribution.png",
+  plot = gender_plot,
+  width = 8,
+  height = 5,
+  dpi = 300
+)
+
+ggsave(
+  "../results/04_age_distribution.png",
+  plot = age_plot,
+  width = 8,
+  height = 5,
+  dpi = 300
+)
+
+ggsave(
+  "../results/04_expression_distribution.png",
+  plot = expression_plot,
+  width = 8,
+  height = 5,
+  dpi = 300
+)
+
+ggsave(
+  "../results/04_variable_gene_heatmap.png",
+  plot = heatmap_plot,
+  width = 9,
+  height = 14,
+  dpi = 300
+)
+```
+
+# Analysis 1: linear model per gene (male vs female)
+
+## Model
+
+Every patient has only one sample, so the design is not paired, and for each gene we fit `log2_expr ~ gender + age`, where age is added as a covariate so that an age difference between the two groups does not show up as a sex effect. Female is the reference level, which means that the gender coefficient is the difference male minus female.
+
+```{r}
+dat_aug <- dat_aug |>
+  mutate(gender = factor(gender, levels = c("female", "male")))
+```
+
+## One model per gene
+
+```{r}
+dat_long <- dat_aug |>
+  pivot_longer(cols = starts_with("ENSG"),
+               names_to = "gene",
+               values_to = "log2_expr")
+```
+
+With `test_run` set to TRUE only 100 random genes are used, which makes testing faster, but it has to be FALSE in the final render.
+
+```{r}
+test_run <- FALSE
+
+if (test_run) {
+  set.seed(42)
+  some_genes <- dat_long |>
+    distinct(gene) |>
+    slice_sample(n = 100)
+
+  dat_long <- dat_long |>
+    semi_join(some_genes, by = "gene")
+}
+```
+
+```{r}
+dat_nested <- dat_long |>
+  group_by(gene) |>
+  nest()
+
+dat_nested
+```
+
+```{r}
+dat_nested <- dat_nested |>
+  mutate(model_object = map(data,
+                            ~ lm(log2_expr ~ gender + age, data = .x)))
+```
+
+```{r}
+dat_nested <- dat_nested |>
+  mutate(model_object_tidy = map(model_object,
+                                 ~ tidy(.x, conf.int = TRUE,
+                                        conf.level = 0.95)))
+```
+
+```{r}
+lm_results <- dat_nested |>
+  unnest(model_object_tidy) |>
+  filter(term == "gendermale") |>
+  select(gene, estimate, std.error, statistic,
+         p.value, conf.low, conf.high) |>
+  ungroup()
+```
+
+## Add gene symbols and chromosome
+
+Genes that are not on chr1-22, X or Y (for example chrM) get their own group, so that they are not counted as autosomal.
+
+```{r}
+probemap <- read_tsv("../data/_raw/gencode_v36_gene_probemap.tsv") |>
+  select(gene = id, symbol = gene, chrom)
+lm_results <- lm_results |>
+  left_join(probemap, by = "gene") |>
+  mutate(chrom_group = case_when(chrom %in% c("chrX", "chrY") ~ "X/Y",
+                                 chrom %in% str_c("chr", 1:22) ~ "autosome",
+                                 TRUE ~ "other"),
+         sex_chrom = chrom_group == "X/Y") |>
+  relocate(symbol, chrom, chrom_group, sex_chrom, .after = gene)
+```
+
+## Multiple testing
+
+```{r}
+lm_results <- lm_results |>
+  mutate(q_value = p.adjust(p.value, method = "fdr"),
+         is_significant = case_when(q_value < 0.05 ~ "yes",
+                                    TRUE ~ "no"))
+```
+
+The response is log2(CPM + 1), so the estimate is the age-adjusted difference between males and females on that scale, and for well-expressed genes this is close to the log2 fold change, so that an estimate of 1 corresponds to about 2 times and an estimate of 2 to about 4 times higher expression in males. For genes with low expression, however, the + 1 that we added in 03_augment makes the difference smaller than the true fold change.
+
+## Direction of change
+
+Up means higher in males and Down means higher in females, and we use an effect size cut-off (\|estimate\| \> 1) together with q \< 0.05, because with 151 samples even very small differences can become significant.
+
+```{r}
+lm_results <- lm_results |>
+  mutate(direction = case_when(q_value < 0.05 & estimate > 1 ~ "Up",
+                               q_value < 0.05 & estimate < -1 ~ "Down",
+                               TRUE ~ "NS"))
+
+lm_results
+```
+
+## Save results
+
+```{r}
+write_tsv(lm_results, file = "../data/05_dat_lm_results.tsv.gz")
+
+lm_summary <- lm_results |> count(direction, chrom_group)
+
+lm_summary
+
+write_tsv(lm_summary, file = "../results/05_n_up_down.tsv")
+
+n_tested <- nrow(lm_results)
+n_changed <- lm_results |>
+  filter(direction != "NS") |>
+  nrow()
+n_changed_sex <- lm_results |>
+  filter(direction != "NS", chrom_group == "X/Y") |>
+  nrow()
+n_signif_auto <- lm_results |>
+  filter(q_value < 0.05, chrom_group == "autosome") |>
+  nrow()
+auto_changed <- lm_results |>
+  filter(direction != "NS", chrom_group == "autosome") |>
+  pull(symbol)
+n_rps4x_pseudo <- lm_results |>
+  filter(q_value < 0.05, chrom_group == "autosome",
+         str_detect(symbol, "^RPS4XP")) |>
+  nrow()
+```
+
+We tested `r format(n_tested, big.mark = ",")` genes in total, and using q \< 0.05 and \|estimate\| \> 1, `r n_changed` genes differ between males and females, of which `r n_changed_sex` are on X or Y, while if we drop the effect size cut-off, `r n_signif_auto` autosomal genes have q \< 0.05.
+
+### Volcano plot
+
+We label the 10 genes with the lowest q value that pass both cut-offs, as well as all autosomal genes that pass both cut-offs.
+
+```{r}
+top_genes <- lm_results |>
+  filter(direction != "NS") |>
+  arrange(q_value) |>
+  slice_head(n = 10)
+
+volcano_dat <- lm_results |>
+  mutate(gene_group = case_when(
+           direction == "NS" ~ "Does not meet both cut-offs",
+           chrom_group == "X/Y" ~ "Meets both, X/Y",
+           chrom_group == "autosome" ~ "Meets both, autosomal",
+           TRUE ~ "Meets both, other"),
+         label = case_when(
+           gene %in% pull(top_genes, gene) |
+             gene_group == "Meets both, autosomal" ~ coalesce(symbol, gene),
+           TRUE ~ ""))
+
+volcano_plot <- volcano_dat |>
+  ggplot(aes(x = estimate, y = -log10(pmax(q_value, 1e-300)),
+             colour = gene_group, label = label)) +
+  geom_point(alpha = 0.5, size = 1) +
+  geom_point(data = volcano_dat |>
+               filter(gene_group == "Meets both, autosomal"),
+             size = 2.5) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  geom_text_repel(data = volcano_dat |> filter(label != ""),
+                  size = 3, max.overlaps = Inf,
+                  seed = 42, show.legend = FALSE) +
+  scale_colour_manual(values = c("Does not meet both cut-offs" = "grey70",
+                                 "Meets both, X/Y" = "firebrick",
+                                 "Meets both, autosomal" = "steelblue",
+                                 "Meets both, other" = "darkorange")) +
+  labs(x = "Difference in log2(CPM + 1), male vs female",
+       y = "-log10(q value)", colour = "",
+       title = "Differential expression, male vs female (AML)") +
+  theme_minimal()
+
+volcano_plot
+
+ggsave("../results/05_volcano.png", volcano_plot, width = 7, height = 5)
+```
+
+Some of the grey points have q \< 0.05, but they are shown in grey because their effect is smaller than the cut-off.
+
+Nearly all the genes with a large difference are on the sex chromosomes: XIST, which is expressed from the inactive X, is much higher in females, while Y genes such as DDX3Y, KDM5D, UTY and RPS4Y1 are higher in males. We expected this, because XIST and Y genes like RPS4Y1 are used as sex markers in RNA data (van den Berge and Sijen 2017), so the result is also a good check that the analysis and the sex labels of the samples are right. Only one autosomal gene meets both cut-offs (`r auto_changed`), and it is labelled in the plot.
+
+### Forest plot of top autosomal genes
+
+To see whether anything happens outside X and Y, we plot the 10 autosomal genes with the lowest q value.
+
+```{r}
+top_auto <- lm_results |>
+  filter(chrom_group == "autosome") |>
+  arrange(q_value) |>
+  slice_head(n = 10)
+
+forest_plot <- top_auto |>
+  mutate(symbol = coalesce(symbol, gene),
+         symbol = fct_reorder(symbol, estimate)) |>
+  ggplot(aes(x = estimate, y = symbol, colour = is_significant)) +
+  geom_vline(xintercept = 0, linetype = "dashed") +
+  geom_point() +
+  geom_errorbar(aes(xmin = conf.low, xmax = conf.high),
+                orientation = "y", width = 0.2) +
+  scale_colour_manual(values = c("no" = "grey50", "yes" = "steelblue")) +
+  labs(x = "Difference in log2(CPM + 1), male vs female (95% CI)",
+       y = "", colour = "q < 0.05",
+       title = "Top 10 autosomal genes") +
+  theme_minimal()
+
+forest_plot
+
+ggsave("../results/05_forest.png", forest_plot, width = 6, height = 4)
+```
+
+The intervals are ordinary 95% confidence intervals for each gene that are not adjusted for the number of tests, so they look narrower than they would after correction for multiple testing.
+
+`r n_signif_auto` autosomal genes have q \< 0.05, but for most of them the effect is small, and `r n_rps4x_pseudo` of these are RPS4X pseudogenes, whose sequence is very close to RPS4X on X and RPS4Y1 on Y. One possible explanation is that reads from the sex chromosome genes map to these pseudogenes, since reads that map to more than one place can make genes look expressed when they are not (Zhang et al. 2013), but we have not checked the read mapping, so this would need further work to confirm.
+
+With this model and these cut-offs, the differences we detect between males and females are almost only on the sex chromosomes, which does not show that there are no autosomal differences, only that we did not detect large ones in this cohort.
+
+### Limitations
+
+Other studies did find sex differences in AML, for example in which mutations occur together and in gene expression within mutation groups (Hellesøy et al. 2021; Ozga et al. 2024), but these studies had bigger cohorts and looked within genetic subgroups, such as patients with FLT3-ITD. We compare all 151 patients in one model and have no mutation data, so if a difference only exists inside a subgroup, we would not be able to see it.
+
+# Analysis 2: PCA
+
+## PCA
+
+The PCA uses only the expression values, while sex and age are used afterwards only to colour the samples. Genes with zero variance are removed because scaling does not work otherwise, and with `scale. = TRUE` highly expressed genes do not dominate the PCA just because their values are larger.
+
+```{r}
+probemap <- read_tsv("../data/_raw/gencode_v36_gene_probemap.tsv") |>
+  select(gene = id, symbol = gene)
+
+pca_fit <- dat_aug |>
+  select(starts_with("ENSG")) |>
+  select(where(~ var(.x) > 0)) |>
+  prcomp(scale. = TRUE)
+
+pca_aug <- pca_fit |>
+  augment(dat_aug) |>
+  select(sample, gender, age, starts_with(".fitted"))
+```
+
+## Variance explained
+
+```{r}
+pca_eigen <- pca_fit |> tidy(matrix = "eigenvalues")
+
+pct_pc1 <- pca_eigen |>
+  filter(PC == 1) |>
+  pull(percent)
+pct_pc2 <- pca_eigen |>
+  filter(PC == 2) |>
+  pull(percent)
+
+pc1_label <- str_c("PC1 (", round(100 * pct_pc1), "%)")
+pc2_label <- str_c("PC2 (", round(100 * pct_pc2), "%)")
+
+pca_variance <- pca_eigen |>
+  filter(PC <= 10) |>
+  ggplot(aes(x = PC, y = percent)) +
+  geom_col(fill = "steelblue") +
+  scale_x_continuous(breaks = 1:10) +
+  scale_y_continuous(labels = scales::percent) +
+  labs(x = "Principal component",
+       y = "Variance explained",
+       title = "Variance explained by the first 10 PCs") +
+  theme_minimal()
+
+pca_variance
+
+ggsave("../results/06_pca_variance.png", pca_variance,
+       width = 6, height = 4)
+```
+
+PC1 explains around `r round(100 * pct_pc1)`% of the variance and PC2 around `r round(100 * pct_pc2)`%.
+
+## PC1 vs PC2 by sex
+
+```{r}
+pca_gender <- pca_aug |>
+  ggplot(aes(x = .fittedPC1, y = .fittedPC2, colour = gender)) +
+  geom_point(size = 2, alpha = 0.7) +
+  labs(x = pc1_label, y = pc2_label,
+       colour = "Sex", title = "PCA coloured by sex") +
+  theme_minimal()
+
+pca_gender
+
+ggsave("../results/06_pca_gender.png", pca_gender, width = 6, height = 5)
+```
+
+There is no obvious separation between male and female samples along PC1 and PC2, but sex differences may still exist in later components or in single genes, as the linear models in 05_analysis_1 show for the sex chromosome genes.
+
+## PC1 vs PC2 by age
+
+```{r}
+pca_age <- pca_aug |>
+  ggplot(aes(x = .fittedPC1, y = .fittedPC2, colour = age)) +
+  geom_point(size = 2, alpha = 0.7) +
+  scale_colour_viridis_c() +
+  labs(x = pc1_label, y = pc2_label,
+       colour = "Age", title = "PCA coloured by age") +
+  theme_minimal()
+
+pca_age
+
+ggsave("../results/06_pca_age.png", pca_age, width = 6, height = 5)
+```
+
+No clear age gradient is visible along PC1 or PC2, so age does not seem to be what drives the main variation in the data.
+
+## Genes with the largest weight on PC1
+
+```{r}
+pc1_top <- pca_fit |>
+  tidy(matrix = "rotation") |>
+  filter(PC == 1) |>
+  slice_max(abs(value), n = 20) |>
+  left_join(probemap, by = c("column" = "gene")) |>
+  mutate(symbol = coalesce(symbol, column),
+         symbol = fct_reorder(symbol, value))
+
+pc1_plot <- pc1_top |>
+  ggplot(aes(x = value, y = symbol)) +
+  geom_col(fill = "steelblue") +
+  labs(x = "Loading on PC1", y = "",
+       title = "Top 20 genes by absolute loading on PC1") +
+  theme_minimal()
+
+pc1_plot
+
+ggsave("../results/06_pc1_loadings.png", pc1_plot, width = 6, height = 5)
+```
+
+PC1 and PC2 may reflect biological differences between the leukaemias, such as differentiation state or genetic subtype, but they may also reflect technical effects, and since we do not have subtype or mutation data, the genes above are only a hint and do not show what causes the variation.
+
+# ORA of differentially expressed genes
+
+## Load gene sets
+
+```{r}
+bp_df <- msigdbr(species = "human", 
+                 category = "C5", 
+                 subcategory = "GO:BP") 
+```
+
+Using the `msigdbr` package we retrieve gene sets from the C5 collection, which contains Gene Ontology gene sets. In particular, we download the GO Biological Process (GO:BP) subcollection.
+
+## Prepare gene identifiers
+
+```{r}
+bp_df |>
+  select(ensembl_gene) |>
+  head()
+
+lm_results |> 
+  select(gene) |> 
+  head()
+```
+
+Since the Ensembl gene identifiers in `lm_results` contain a version suffix and those in `bp_df` don't, we create a new column called `gene_id` by removing the version suffix from each identifier. This allows the gene identifiers to be matched between the two datasets.
+
+```{r}
+lm_results <- lm_results |>
+  mutate(gene_id = str_remove(gene, "\\..*$"))
+
+lm_results |>
+  select(gene_id) |>
+  head()
+```
+
+## DEGs and background
+
+To perform ORA, we need two sets of genes: one containing the DE genes (the ones with a q_value lower than 0.05) and one containing all the gene tested in the DE analysis (background). Unlike the volcano plot of the previous section, in the ORA we select genes based only on their significance and not on their effect size because in this analysis we want to identify biological processes enriched among all statistically significant genes, including those with relatively small expression changes.
+
+```{r}
+deg_genes <- lm_results |>
+  filter(q_value < 0.05) |>
+  pull(gene_id) |>
+  unique()
+
+background_genes <- lm_results |>
+  pull(gene_id) |>
+  unique()
+
+length(deg_genes)
+length(background_genes)
+```
+
+A total of 53 genes were deferentially expressed among the 20,416 genes tested.
+
+## Define the ORA gene sets
+
+To perform ORA, we first restrict the analysis to genes that are represented in both the differential expression results and the GO:BP gene sets.
+
+```{r}
+deg_go <- intersect(
+  deg_genes,
+  bp_df$ensembl_gene
+)
+
+background_go <- intersect(
+  background_genes,
+  bp_df$ensembl_gene
+)
+
+length(deg_go)
+length(background_go)
+```
+
+Only 24 out of 53 DEGs and 12,289 out of 20,416 background genes are represented in the GO:BP collection.
+
+## Filter gene sets
+
+We filter the GO:BP gene sets to retain only genes included in the background gene set.
+
+```{r}
+bp_df_filtered <- bp_df |>
+  filter(ensembl_gene %in% background_go) |>
+  select(gs_name, ensembl_gene) |>
+  distinct()
+```
+
+## Filter gene sets by size
+
+To avoid including gene sets that are too small or too large, we restrict the analysis to gene sets containing between 10 and 500 genes from the background, following the approach presented in the course 22150 Introduction to Systems Biology (Vitting-Seerup, 2025).
+
+-   Small gene sets may produce unstable enrichment results because even a few overlapping genes can have a strong influence on the statistical test.
+
+-   Large gene sets may be too broad and provide less specific biological information.
+
+```{r}
+bp_df_group_size <- bp_df_filtered |>
+  group_by(gs_name) |>
+  summarise(
+    gene_set_size = n_distinct(ensembl_gene)
+  ) |>
+  ungroup() |>
+  filter(gene_set_size >= 10, gene_set_size <= 500)
+```
+
+Now that we have deleted the extreme groups, we filter the original `bp_df_filtered`.
+
+```{r}
+bp_df_filtered <- bp_df_filtered |>
+  semi_join(bp_df_group_size, by = "gs_name")
+```
+
+### How many DEG in each process?
+
+```{r}
+deg_overlap <- bp_df_filtered |>
+  filter(ensembl_gene %in% deg_go) |>
+  group_by(gs_name) |>
+  summarise(
+    n_DEGs = n_distinct(ensembl_gene)
+  ) |>
+  ungroup()
+```
+
+### Fisher test
+
+To perform the over-representation analysis, we construct a contingency table for each gene set. The table contains four categories:
+
+-   **a:** DEGs inside the gene set.
+
+-   **b:** DEGs outside the gene set.
+
+-   **c:** Non-DEGs inside the gene set.
+
+-   **d:** Non-DEGs outside the gene set.
+
+```{r}
+ora_table <- bp_df_group_size |>
+  left_join(deg_overlap, by = "gs_name") |>
+  mutate(
+    n_DEGs = replace_na(n_DEGs, 0),
+    a = n_DEGs,
+    b = length(deg_go) - a,
+    c = gene_set_size - a,
+    d = length(background_go) - a - b - c
+  )
+```
+
+We then apply Fisher's exact test to each gene set to determine whether DEGs are over-represented compared with the background. The alternative hypothesis is set to `"greater"`, meaning that we test for enrichment of DEGs within each gene set.
+
+```{r}
+ora_results <- ora_table |>
+  rowwise() |>
+  mutate(
+    p_value = fisher.test(
+      matrix(c(a, b, c, d), nrow = 2, byrow = TRUE),
+      alternative = "greater"
+    )$p.value
+  ) |>
+  ungroup()
+```
+
+### Multiple test correction
+
+Since multiple gene sets are tested, we adjust the p-values using the Benjamini–Hochberg (BH) method to control the false discovery rate (FDR).
+
+```{r}
+ora_results <- ora_results |>
+  mutate(
+    q_value = p.adjust(p_value, method = "BH")
+  )
+```
+
+## Significant gene sets
+
+We select the significantly enriched gene sets using an adjusted p-value (q-value) threshold of 0.05 and rank them by increasing q-value.
+
+```{r}
+significant_pathways <- ora_results |>
+  filter(q_value < 0.05) |>
+  arrange(q_value)
+```
+
+## **Identify and annotate enriched genes**
+
+Finally, we identify the DEGs belonging to the significantly enriched gene sets and annotate them using the results from the differential expression analysis. This allows me to retrieve the gene symbols, log2 fold change estimates and adjusted p-values for each gene.
+
+```{r}
+enriched_genes_annotated <- bp_df_filtered |>
+  filter(ensembl_gene %in% deg_go) |>
+  semi_join(significant_pathways, by = "gs_name") |>
+  select(gs_name, ensembl_gene) |>
+  distinct() |>
+  left_join(
+    lm_results |>
+      select(gene_id, symbol, estimate, q_value),
+    by = c("ensembl_gene" = "gene_id")
+  )
+
+enriched_genes_annotated
+```
+
+## Enriched pathways
+
+```{r}
+significant_pathways |>
+  mutate(
+    pathway = str_remove(gs_name, "^GOBP_"),
+    pathway = str_replace_all(pathway, "_", " "),
+    log10_q = -log10(q_value)
+  ) |>
+  ggplot(
+    aes(
+      x = log10_q,
+      y = fct_reorder(pathway, log10_q)
+    )
+  ) +
+  geom_col(fill = "steelblue", width = 0.7) +
+  labs(
+    title = "Significantly enriched Biological Processes",
+    x = expression(-log[10](q-value)),
+    y = NULL
+  ) +
+  theme_bw() +
+  theme(
+    plot.title = element_text(hjust = 0.5)
+  )
+```
+
+## **Chromosome annotation**
+
+To further investigate the genes contributing to the enriched processes, I annotate their chromosomal locations using the GENCODE gene annotation dataset.
+
+```{r}
+probemap <- read_tsv(
+  "../data/_raw/gencode_v36_gene_probemap.tsv"
+  )
+
+genes_w_chr <- enriched_genes_annotated |>
+  select(ensembl_gene, symbol, estimate) |>
+  distinct() |>
+  left_join(
+    probemap |>
+      mutate(gene_id = str_remove(id, "\\..*$")) |>
+      select(gene_id, chrom),
+    by = c("ensembl_gene" = "gene_id")
+  )
+
+genes_w_chr |>
+  select(symbol, chrom, estimate)
+```
+
+```{r}
+ORA_plot2 <- genes_w_chr |>
+  ggplot(
+    aes(
+      x = estimate,
+      y = fct_reorder(symbol, estimate),
+      fill = chrom
+    )
+  ) +
+  geom_col(width = 0.7) +
+  geom_vline(
+    xintercept = 0,
+    linetype = "dashed",
+    color = "black"
+  ) +
+  scale_x_continuous(
+    limits = c(-1, 8),
+    breaks = seq(-1, 8, by = 1)
+  ) +
+  labs(
+    title = "Log2 fold change of enriched DEGs by chromosomes",
+    x = "Log2 fold change",
+    y = NULL,
+    fill = "Chromosome"
+  ) +
+  theme_bw() +
+  theme(
+    plot.title = element_text(hjust = 0.5),
+    legend.position = "right"
+  )
+
+ORA_plot2
+
+ggsave(
+  filename = "../results/07_ORA_plot2.png",
+  plot = ORA_plot2
+)
+
+write_tsv(
+  significant_pathways,
+  "../data/07_dat_ora_pathways.tsv"
+)
+
+write_tsv(
+  genes_w_chr,
+  "../data/07_dat_ora_genes.tsv"
+)
+```
+
+## Conclusions
+
+Three enriched processes identified: histone lysine demethylation, protein demethylation and demethylation (significant, but with a lower statistical significance than the other two).
+
+These pathways are closely related and, from `enriched_genes_annotated`, they share the same four genes: KDM5C, KDM5D, KDM6A and UTY. Therefore, they should not be interpreted as three independent biological findings but rather as evidence of enrichment in demethylation-related processes, particularly histone lysine demethylation.
+
+All four genes are located on the sex chromosomes. As expected, the Y-linked genes KDM5D and UTY show higher expression in males, while the X-linked genes KDM5C and KDM6A show higher expression in females. These differences suggest sex-related variation in the expression of epigenetic regulators, which may contribute to the observed enrichment of demethylation-related processes.
